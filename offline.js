@@ -1,4 +1,4 @@
-// OFFLINE GUARD — blokir layar saat internet matii
+// OFFLINE GUARD — blokir layar saat internet mati
 (function() {
   function setupOfflineGuard() {
     const overlay = document.createElement('div');
