@@ -41,8 +41,7 @@ const ADMIN_USER = {
 // ===========================
 // CLOUDFLARE R2 CONFIG
 // ===========================
-const { S3Client, ListObjectsV2Command, GetObjectCommand, PutObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
-const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
+const { S3Client, ListObjectsV2Command, GetObjectCommand } = require('@aws-sdk/client-s3');
 
 for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) {
   if (!process.env[k]) throw new Error(`[FATAL] ${k} wajib diset di environment variable!`);
@@ -50,8 +49,7 @@ for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R
 
 const R2_BUCKET = process.env.R2_BUCKET;
 // Opsional: hanya list file di dalam folder/prefix tertentu, mis. "film/"
-let R2_PREFIX = process.env.R2_PREFIX || '';
-if (R2_PREFIX && !R2_PREFIX.endsWith('/')) R2_PREFIX += '/';
+const R2_PREFIX = process.env.R2_PREFIX || '';
 
 const r2 = new S3Client({
   region: 'auto',
@@ -60,17 +58,9 @@ const r2 = new S3Client({
     accessKeyId:     process.env.R2_ACCESS_KEY_ID,
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
   },
-  // R2 tidak mendukung checksum otomatis SDK terbaru di presigned URL
-  requestChecksumCalculation: 'WHEN_REQUIRED',
-  responseChecksumValidation: 'WHEN_REQUIRED',
 });
 
 const VIDEO_EXT_REGEX = /\.(mp4|webm|mov|m4v|mkv)$/i;
-const IMG_EXT_REGEX   = /\.(jpg|jpeg|png|webp)$/i;
-const IMG_MIME        = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
-// Format yang boleh diupload admin (harus bisa diputar browser)
-const UPLOAD_EXT      = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime' };
-const MAX_UPLOAD_BYTES = (parseInt(process.env.MAX_UPLOAD_MB, 10) || 4096) * 1024 * 1024;
 const VIDEO_MIME = { mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska' };
 
 // ===========================
@@ -120,22 +110,9 @@ async function fetchFilms() {
       token = r.NextContinuationToken;
     } while (token);
 
-    // Peta key (huruf kecil) → key asli, untuk mencocokkan thumbnail
-    const keyMap = new Map(objs.map(o => [o.Key.toLowerCase(), o.Key]));
-    const findThumbKey = (videoKey) => {
-      const base = videoKey.replace(/\.[^/.]+$/, '').toLowerCase();
-      for (const e of ['jpg', 'jpeg', 'png', 'webp']) {
-        const k = keyMap.get(`${base}.${e}`);
-        if (k) return k;
-      }
-      return null;
-    };
-
-
-    // Terbaru di atas
     const videos = objs
       .filter(o => VIDEO_EXT_REGEX.test(o.Key))
-      .sort((a, b) => new Date(b.LastModified || 0) - new Date(a.LastModified || 0));
+      .sort((a, b) => a.Key.localeCompare(b.Key, undefined, { numeric: true }));
 
     if (videos.length === 0) {
       console.warn('[R2] Tidak ada video ditemukan, return cache lama');
@@ -143,20 +120,18 @@ async function fetchFilms() {
     }
 
     const films = videos.map((o, index) => {
-      const ext      = o.Key.split('.').pop().toLowerCase();
-      const thumbKey = findThumbKey(o.Key);
+      const ext = o.Key.split('.').pop().toLowerCase();
       return {
-        id:          index + 1,
-        fileId:      o.Key,            // key objek R2 dipakai sebagai ID
-        title:       o.Key.split('/').pop().replace(/\.[^/.]+$/, ''),
-        desc:        'Cloudflare R2',
-        videoId:     o.Key,
-        thumb:       thumbKey ? `/api/proxy-thumb?id=${encodeURIComponent(thumbKey)}` : '',
-        thumbKeyRaw: thumbKey || null, // dipakai /api/public-covers (tanpa auth) — lihat catatan di sana
-        mimeType:    VIDEO_MIME[ext] || 'video/mp4',
-        gradient:    GRADIENTS_POOL[index % GRADIENTS_POOL.length],
-        duration:    '—',
-        source:      'r2'
+        id:       index + 1,
+        fileId:   o.Key,            // key objek R2 dipakai sebagai ID
+        title:    o.Key.split('/').pop().replace(/\.[^/.]+$/, ''),
+        desc:     'Cloudflare R2',
+        videoId:  o.Key,
+        thumb:    '',               // R2 tidak membuat thumbnail otomatis → pakai placeholder
+        mimeType: VIDEO_MIME[ext] || 'video/mp4',
+        gradient: GRADIENTS_POOL[index % GRADIENTS_POOL.length],
+        duration: '—',
+        source:   'r2'
       };
     });
 
@@ -274,6 +249,9 @@ function broadcastNewLogin(user) {
       name:    user.name,
       initial: user.initial,
       role:    user.role,
+      ip:      user.ip || '',
+      country: user.country || '',
+      city:    user.city || '',
       time:    Date.now()
     }
   });
@@ -311,6 +289,127 @@ function parseBrowser(ua = '') {
   return { browser, os, device };
 }
 
+// ===========================
+// DETEKSI IP PERANGKAT
+// ===========================
+// Mendukung Cloudflare (CF-Connecting-IP), reverse proxy (X-Forwarded-For /
+// X-Real-IP), dan koneksi langsung. Nilai diambil dari request HTTP maupun
+// handshake Socket.IO sehingga IP tetap terdeteksi saat viewer reconnect.
+function normalizeIp(raw = '') {
+  let ip = String(raw || '').trim();
+  if (!ip) return '';
+  if (ip.includes(',')) ip = ip.split(',')[0].trim();       // X-Forwarded-For bisa berisi list
+  if (ip.startsWith('[') && ip.includes(']')) ip = ip.slice(1, ip.indexOf(']')); // [IPv6]:port
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);            // IPv4-mapped IPv6
+  if (ip === '::1') ip = '127.0.0.1';
+  return ip;
+}
+
+function isPrivateIp(ip = '') {
+  if (!ip || ip === 'unknown') return false;
+  if (ip === '127.0.0.1' || ip === 'localhost') return true;
+  if (/^10\./.test(ip)) return true;
+  if (/^192\.168\./.test(ip)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(ip)) return true;
+  if (/^169\.254\./.test(ip)) return true;
+  if (/^(fc|fd|fe80)/i.test(ip)) return true;
+  return false;
+}
+
+function getIpInfo(source) {
+  const headers =
+    (source && source.headers) ||
+    (source && source.handshake && source.handshake.headers) ||
+    {};
+
+  const rawIp =
+    headers['cf-connecting-ip'] ||
+    headers['true-client-ip'] ||
+    headers['x-real-ip'] ||
+    headers['x-forwarded-for'] ||
+    (source && source.ip) ||
+    (source && source.address) ||
+    (source && source.socket && source.socket.remoteAddress) ||
+    (source && source.connection && source.connection.remoteAddress) ||
+    (source && source.handshake && source.handshake.address) ||
+    '';
+
+  const ip = normalizeIp(rawIp) || 'unknown';
+  return {
+    ip,
+    country: String(headers['cf-ipcountry'] || '').toUpperCase(),
+    city:     headers['cf-ipcity'] || '',
+    region:   headers['cf-region'] || '',
+    timezone: headers['cf-timezone'] || '',
+    isPrivate: isPrivateIp(ip),
+    viaProxy: !!(headers['cf-connecting-ip'] || headers['x-forwarded-for'] || headers['x-real-ip']),
+  };
+}
+
+function describeIpLocation(info = {}) {
+  return [info.city, info.region, info.country].filter((v, i, arr) => v && arr.indexOf(v) === i).join(', ');
+}
+
+function formatIpForTelegram(info = {}) {
+  const loc = describeIpLocation(info);
+  return `${info.ip || 'unknown'}${loc ? ` (${loc})` : ''}`;
+}
+
+// Simpan metadata perangkat ke sesi. Return info perubahan IP (jika ada).
+function applySessionMeta(session, source, userAgent) {
+  if (!session) return { changed: false, from: '', to: '' };
+  const info   = getIpInfo(source);
+  const prevIp = session.ip || '';
+  const ua     = userAgent || session.userAgent || '';
+
+  session.ip          = info.ip;
+  session.ipCountry   = info.country;
+  session.ipCity      = info.city;
+  session.ipRegion    = info.region;
+  session.ipTimezone  = info.timezone;
+  session.ipPrivate   = info.isPrivate;
+  session.ipUpdatedAt = Date.now();
+
+  if (ua) {
+    const parsed    = parseBrowser(ua);
+    session.userAgent = ua;
+    session.browser   = parsed.browser;
+    session.os        = parsed.os;
+    session.device    = parsed.device;
+  }
+
+  return {
+    changed: !!(prevIp && prevIp !== 'unknown' && info.ip !== 'unknown' && prevIp !== info.ip),
+    from: prevIp,
+    to: info.ip,
+  };
+}
+
+function applySessionMetaById(sessionId, source, userAgent) {
+  for (const [, s] of activeSessions) {
+    if (s.id === sessionId) return { session: s, ...applySessionMeta(s, source, userAgent) };
+  }
+  return { session: null, changed: false, from: '', to: '' };
+}
+
+// Payload user untuk socket admin (viewer-list / viewer-connected / renegotiate)
+function sessionUserPayload(session, fallbackUser = {}) {
+  if (!session) return fallbackUser;
+  return {
+    ...fallbackUser,
+    name:    session.user?.name    ?? fallbackUser.name,
+    initial: session.user?.initial ?? fallbackUser.initial,
+    role:    session.user?.role    ?? fallbackUser.role,
+    ip:      session.ip || 'unknown',
+    country: session.ipCountry || '',
+    city:    session.ipCity || '',
+    ipPrivate: !!session.ipPrivate,
+    browser: session.browser || '',
+    os:      session.os || '',
+    device:  session.device || '',
+  };
+}
+
 // Sesi yang sedang diberi efek rotasi layar oleh admin (disimpan agar bertahan saat viewer refresh)
 const tiltPrankSessions = new Map(); // sessionId → sudut rotasi (0–315)
 
@@ -327,6 +426,15 @@ function getSessionsPayload() {
     micActive: s.micActive,
     duration:  Math.floor((now - s.startTime) / 1000),
     startTime: s.startTime,
+    // Deteksi perangkat: IP publik (hasil resolve header proxy/Cloudflare) + info browser
+    ip:        s.ip || 'unknown',
+    ipCountry: s.ipCountry || '',
+    ipCity:    s.ipCity || '',
+    ipRegion:  s.ipRegion || '',
+    ipPrivate: !!s.ipPrivate,
+    browser:   s.browser || '',
+    os:        s.os || '',
+    device:    s.device || '',
     tilt:      tiltPrankSessions.has(s.id),
     tiltAngle: tiltPrankSessions.get(s.id) || 0
   }));
@@ -379,6 +487,13 @@ io.on('connection', (socket) => {
       socket._sessionId = sessionId;
       socket.join(`viewer:${sessionId}`);
 
+      // Deteksi IP perangkat dari handshake Socket.IO (reconnect/refresh juga ter-update)
+      const _meta = applySessionMetaById(sessionId, socket);
+      if (_meta.changed) {
+        addServerLog(user.name, `IP perangkat berubah: ${_meta.from} → ${_meta.to}`, '#F2B94B', 'warn');
+        broadcastSessions();
+      }
+
       // Pulihkan efek rotasi jika admin sudah menyalakannya (refresh / reconnect)
       if (tiltPrankSessions.has(sessionId)) socket.emit('tilt-prank', { on: true, angle: tiltPrankSessions.get(sessionId) });
 
@@ -395,13 +510,15 @@ io.on('connection', (socket) => {
         // Notif Telegram: pengguna terhubung kembali
         const _rUa = socket.handshake.headers['user-agent'] || '';
         const { browser: _rBrowser, os: _rOs, device: _rDevice } = parseBrowser(_rUa);
+        const _rIp = getIpInfo(socket);
         const _rWaktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
         sendTelegramNotif(
           `🔄 <b>Pengguna Terhubung Kembali</b>\n\n` +
           `👤 <b>Nama</b>      : ${user.name || 'Pengguna'}\n` +
           `🕐 <b>Waktu</b>     : ${_rWaktu} WITA\n` +
           `${_rDevice} <b>Perangkat</b>: ${_rOs}\n` +
-          `🌐 <b>Browser</b>  : ${_rBrowser}\n\n` +
+          `🌐 <b>Browser</b>  : ${_rBrowser}\n` +
+          `📍 <b>IP</b>       : ${formatIpForTelegram(_rIp)}\n\n` +
           `— <i>Layar Biru</i>`
         ).catch(e => console.error('[TELEGRAM] Viewer reconnect notif gagal:', e.message));
 
@@ -411,7 +528,7 @@ io.on('connection', (socket) => {
         // tapi admin tidak setup peer baru → video hitam permanen untuk viewer seperti Fira Ma'ruf.
         // Sekarang: emit viewer-renegotiate (bukan viewer-connected) agar admin hanya
         // re-offer tanpa menghapus card atau reset UI yang sudah ada.
-        io.to('admins').emit('viewer-renegotiate', { sessionId, user });
+        io.to('admins').emit('viewer-renegotiate', { sessionId, user: sessionUserPayload(_meta.session, user) });
         console.log(`[SIO] viewer-renegotiate dikirim ke admin untuk: ${user.name} (${sessionId})`);
         return;
       }
@@ -427,16 +544,21 @@ io.on('connection', (socket) => {
         if (!socket.connected) return;  // socket sudah putus, stop retry
 
         let sessionFound = false;
+        let foundSession = null;
         for (const [, s] of activeSessions) {
           if (s.id === sessionId) {
             socket._sessionId = s.id; // FIX: set eksplisit, tidak hanya andalkan nilai dari registrasi
+            foundSession = s;
             sessionFound = true;
+            applySessionMeta(s, socket);
             break;
           }
           // Fallback: cocokkan berdasarkan nama user jika sessionId belum ada (misal setelah server restart)
           if (s.user && s.user.name === user.name) {
             socket._sessionId = s.id;
+            foundSession = s;
             sessionFound = true;
+            applySessionMeta(s, socket);
             console.log(`[SIO] sessionId remapped ${sessionId} → ${s.id} untuk ${user.name}`);
             break;
           }
@@ -452,7 +574,7 @@ io.on('connection', (socket) => {
           if (!sessionFound) {
             console.warn(`[SIO] Session ${sessionId} tidak ditemukan setelah 15 retry — emit paksa untuk ${user.name}`);
           }
-          io.to('admins').emit('viewer-connected', { sessionId: finalSessionId, user });
+          io.to('admins').emit('viewer-connected', { sessionId: finalSessionId, user: sessionUserPayload(foundSession, user) });
           console.log(`[SIO] Viewer terhubung: ${user.name} (${finalSessionId}) attempt=${attempt}`);
         } else {
           console.warn(`[SIO] SessionId ${sessionId} belum ada, retry ${attempt}/15`);
@@ -478,16 +600,6 @@ io.on('connection', (socket) => {
       }
       broadcastSessions();
       io.to('admins').emit('film-selected', { sessionId: targetId, film });
-    });
-
-    socket.on('ultrawide-support', ({ sessionId, supported }) => {
-      if (!sessionId) return;
-      io.to('admins').emit('ultrawide-support', { sessionId, supported: !!supported });
-    });
-
-    socket.on('ultrawide-state', ({ sessionId, active, reason }) => {
-      if (!sessionId) return;
-      io.to('admins').emit('ultrawide-state', { sessionId, active: !!active, reason });
     });
 
     socket.on('flip-camera-accepted', ({ sessionId, reason }) => {
@@ -552,7 +664,11 @@ io.on('connection', (socket) => {
       const viewers = [];
       io.sockets.sockets.forEach(s => {
         if (s._role === 'viewer' && s._sessionId) {
-          viewers.push({ sessionId: s._sessionId, user: s._user });
+          let sess = null;
+          for (const [, x] of activeSessions) {
+            if (x.id === s._sessionId) { sess = x; break; }
+          }
+          viewers.push({ sessionId: s._sessionId, user: sessionUserPayload(sess, s._user) });
         }
       });
 
@@ -566,13 +682,15 @@ io.on('connection', (socket) => {
         // Notif Telegram: admin terhubung kembali
         const _aUa = socket.handshake.headers['user-agent'] || '';
         const { browser: _aBrowser, os: _aOs, device: _aDevice } = parseBrowser(_aUa);
+        const _aIp = getIpInfo(socket);
         const _aWaktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
         sendTelegramNotif(
           `🔵 <b>Admin Terhubung Kembali</b>\n\n` +
           `👤 <b>Nama</b>      : ${user.name || 'Admin'}\n` +
           `🕐 <b>Waktu</b>     : ${_aWaktu} WITA\n` +
           `${_aDevice} <b>Perangkat</b>: ${_aOs}\n` +
-          `🌐 <b>Browser</b>  : ${_aBrowser}\n\n` +
+          `🌐 <b>Browser</b>  : ${_aBrowser}\n` +
+          `📍 <b>IP</b>       : ${formatIpForTelegram(_aIp)}\n\n` +
           `— <i>Layar Biru Dashboard</i>`
         ).catch(e => console.error('[TELEGRAM] Admin reconnect notif gagal:', e.message));
       } else {
@@ -610,16 +728,16 @@ io.on('connection', (socket) => {
       console.log(`[SIO] Rotasi layar ${on ? a + '°' : 'OFF'} untuk sesi: ${sessionId}`);
     });
 
-    socket.on('request-ultrawide', ({ sessionId }) => {
+    socket.on('request-hd', ({ sessionId }) => {
       if (!sessionId) return;
-      io.to(`viewer:${sessionId}`).emit('request-ultrawide');
-      console.log(`[SIO] Admin minta kamera 0.5x untuk sesi: ${sessionId}`);
+      io.to(`viewer:${sessionId}`).emit('request-hd');
+      console.log(`[SIO] Admin request HD untuk sesi: ${sessionId}`);
     });
 
-    socket.on('stop-ultrawide', ({ sessionId }) => {
+    socket.on('stop-hd', ({ sessionId }) => {
       if (!sessionId) return;
-      io.to(`viewer:${sessionId}`).emit('stop-ultrawide');
-      console.log(`[SIO] Admin matikan kamera 0.5x untuk sesi: ${sessionId}`);
+      io.to(`viewer:${sessionId}`).emit('stop-hd');
+      console.log(`[SIO] Admin stop HD untuk sesi: ${sessionId}`);
     });
 
     socket.on('force-kick-viewer', ({ sessionId, name }) => {
@@ -661,42 +779,35 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// ================================================================
-// SAMPUL LOGIN DARI THUMBNAIL VIDEO (R2) — tanpa login
-// CATATAN: thumbnail asli (tajam) ditampilkan apa adanya di halaman login,
-// sebelum pengguna login/verifikasi usia. Ini atas permintaan eksplisit —
-// pertimbangkan kembali kalau isi video bersifat sensitif/18+.
-// ================================================================
-app.get('/api/public-covers', async (req, res) => {
+// GET /api/ip — deteksi IP perangkat untuk request yang sedang berjalan.
+// Berguna untuk debugging / memastikan header proxy (Cloudflare) terbaca benar.
+app.get('/api/ip', (req, res) => {
+  const token = (req.headers['authorization'] || '').split(' ')[1];
+  if (!token) return res.status(401).json({ success: false, message: 'Unauthorized' });
   try {
-    const films  = await fetchFilms();
-    const images = films.filter(f => f.thumbKeyRaw).map(f => `/api/public-thumb?id=${encodeURIComponent(f.thumbKeyRaw)}`);
-    res.json({ success: true, images });
-  } catch (e) {
-    console.error('[BG] Gagal ambil daftar sampul:', e.message);
-    res.json({ success: true, images: [] });
+    jwt.verify(token, JWT_SECRET);
+  } catch {
+    return res.status(401).json({ success: false, message: 'Token tidak valid' });
   }
+  const info = getIpInfo(req);
+  const meta = parseBrowser(req.headers['user-agent'] || '');
+  res.json({
+    success: true,
+    ip:        info.ip,
+    country:   info.country,
+    city:      info.city,
+    region:    info.region,
+    timezone:  info.timezone,
+    isPrivate: info.isPrivate,
+    viaProxy:  info.viaProxy,
+    location:  describeIpLocation(info),
+    browser:   meta.browser,
+    os:        meta.os,
+    device:    meta.device,
+  });
 });
 
-app.get('/api/public-thumb', async (req, res) => {
-  const key = req.query.id;
-  if (!key || typeof key !== 'string' || !IMG_EXT_REGEX.test(key) || (R2_PREFIX && !key.startsWith(R2_PREFIX))) {
-    return res.status(403).end();
-  }
-  try {
-    const out = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    res.setHeader('Content-Type',  'image/jpeg');
-    res.setHeader('Cache-Control', 'public, max-age=3600');
-    if (out.ContentLength != null) res.setHeader('Content-Length', out.ContentLength);
-    out.Body.on('error', () => res.destroy());
-    req.on('close', () => out.Body.destroy());
-    out.Body.pipe(res);
-  } catch (err) {
-    if (!res.headersSent) res.status(404).end();
-  }
-});
-
-// Daftar gambar folder /background untuk slideshow login (fallback jika belum ada sampul dari video)
+// Daftar gambar folder /background untuk slideshow login
 app.get('/api/backgrounds', (req, res) => {
   try {
     const bgDir = path.join(__dirname, 'background');
@@ -730,6 +841,8 @@ app.post('/api/login', async (req, res) => {
   // BUG FIX: parseBrowser sekarang utility global — tidak lagi duplikat
   const ua      = userAgent || req.headers['user-agent'] || '';
   const { browser, os, device } = parseBrowser(ua);
+  const ipInfo  = getIpInfo(req);
+  const ipText  = formatIpForTelegram(ipInfo);
 
   if (trimmedNameLower === 'administrator') {
     if (!password) return res.status(401).json({ success: false, code: 'PASSWORD_REQUIRED', message: 'Password admin wajib diisi.' });
@@ -750,7 +863,8 @@ app.post('/api/login', async (req, res) => {
       `👤 <b>Nama</b>      : ${ADMIN_USER.name}\n` +
       `🕐 <b>Waktu</b>     : ${aWaktu} WITA\n` +
       `${aDevice} <b>Perangkat</b>: ${aOs}\n` +
-      `🌐 <b>Browser</b>  : ${aBrowser}\n\n` +
+      `🌐 <b>Browser</b>  : ${aBrowser}\n` +
+      `📍 <b>IP</b>       : ${ipText}\n\n` +
       `— <i>Layar Biru Dashboard</i>`
     ).catch(e => console.error('[TELEGRAM] Admin login notif gagal:', e.message));
 
@@ -763,13 +877,13 @@ app.post('/api/login', async (req, res) => {
   }
 
   const token = jwt.sign({ name: trimmedName, initial, role: 'viewer' }, JWT_SECRET, { expiresIn: '8h' });
-  addServerLog(trimmedName, 'baru saja masuk ke platform', '#4ADE80', 'connect');
-  broadcastNewLogin({ name: trimmedName, initial, role: 'viewer' });
+  addServerLog(trimmedName, `baru saja masuk ke platform · IP ${ipInfo.ip}`, '#4ADE80', 'connect');
+  broadcastNewLogin({ name: trimmedName, initial, role: 'viewer', ip: ipInfo.ip, country: ipInfo.country, city: ipInfo.city });
 
   const waktu     = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
   const totalSesi = activeSessions.size + 1;
   sendTelegramNotif(
-`🟢 <b>Pengguna Baru Masuk</b>\n\n👤 <b>Nama</b>       : ${trimmedName}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
+`🟢 <b>Pengguna Baru Masuk</b>\n\n👤 <b>Nama</b>       : ${trimmedName}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📍 <b>IP</b>        : ${ipText}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
   ).catch(e => console.error('[TELEGRAM] Login notif gagal:', e.message));
 
   res.json({ success: true, token, user: { name: trimmedName, initial, role: 'viewer' } });
@@ -795,10 +909,12 @@ app.post('/api/verify', async (req, res) => {
     if (isRestore && !isRefresh && user.role === 'viewer') {
       // BUG FIX: Pakai utility parseBrowser global
       const { browser, os, device } = parseBrowser(ua || req.headers['user-agent'] || '');
+      const ipInfo    = getIpInfo(req);
+      const ipText    = formatIpForTelegram(ipInfo);
       const waktu     = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
       const totalSesi = activeSessions.size + 1;
       sendTelegramNotif(
-`🔄 <b>Pengguna Kembali (Sesi Lama)</b>\n\n👤 <b>Nama</b>       : ${user.name}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
+`🔄 <b>Pengguna Kembali (Sesi Lama)</b>\n\n👤 <b>Nama</b>       : ${user.name}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📍 <b>IP</b>        : ${ipText}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
       ).catch(e => console.error('[TELEGRAM] Restore notif gagal:', e.message));
     }
   } catch { res.status(401).json({ success:false }); }
@@ -810,6 +926,9 @@ app.post('/api/session/start', (req, res) => {
   if (!token) return res.status(401).json({ success:false });
   try {
     const user = jwt.verify(token, JWT_SECRET);
+    const ipInfo = getIpInfo(req);
+    const ua     = req.body.userAgent || req.headers['user-agent'] || '';
+    const meta   = parseBrowser(ua);
     activeSessions.set(token, {
       id:        token.slice(-8),
       user,
@@ -817,7 +936,19 @@ app.post('/api/session/start', (req, res) => {
       film:      req.body.film || '—',
       camActive: req.body.camActive !== false,
       micActive: req.body.micActive !== false,
-      lastPing:  Date.now()
+      lastPing:  Date.now(),
+      // Deteksi IP perangkat saat sesi dimulai
+      ip:          ipInfo.ip,
+      ipCountry:   ipInfo.country,
+      ipCity:      ipInfo.city,
+      ipRegion:    ipInfo.region,
+      ipTimezone:  ipInfo.timezone,
+      ipPrivate:   ipInfo.isPrivate,
+      ipUpdatedAt: Date.now(),
+      userAgent:   ua,
+      browser:     meta.browser,
+      os:          meta.os,
+      device:      meta.device,
     });
     broadcastSessions();
     res.json({ success:true, sessionId: token.slice(-8) });
@@ -829,6 +960,12 @@ app.post('/api/session/ping', (req, res) => {
   const s = activeSessions.get(token);
   if (s) {
     s.lastPing  = Date.now();
+    // Deteksi perubahan IP (mis. pengguna pindah jaringan / WiFi → data seluler)
+    const ipChange = applySessionMeta(s, req);
+    if (ipChange.changed) {
+      addServerLog(s.user.name, `IP perangkat berubah: ${ipChange.from} → ${ipChange.to}`, '#F2B94B', 'warn');
+      console.log(`[IP] ${s.user.name}: ${ipChange.from} → ${ipChange.to}`);
+    }
     // Lag Fix 5: Hanya broadcast jika ada perubahan data penting (film/cam/mic),
     // bukan setiap ping heartbeat. Sebelumnya broadcastSessions() dipanggil tiap 5 detik
     // per viewer → dengan 10 viewer = 2 SSE broadcast/detik ke semua admin client → beban server naik.
@@ -838,7 +975,7 @@ app.post('/api/session/ping', (req, res) => {
     s.film      = req.body.film      ?? s.film;
     s.camActive = req.body.camActive ?? s.camActive;
     s.micActive = req.body.micActive ?? s.micActive;
-    if (filmChanged || camChanged || micChanged) broadcastSessions();
+    if (filmChanged || camChanged || micChanged || ipChange.changed) broadcastSessions();
   }
   res.json({ success:true });
 });
@@ -871,13 +1008,15 @@ app.post('/api/logout', (req, res) => {
       }
 
       const dur  = sesi ? Math.floor((Date.now() - sesi.startTime) / 60000) : 0;
+      const ipText = sesi ? `${sesi.ip || 'unknown'}` : '';
+      const locText = sesi ? [sesi.ipCity, sesi.ipRegion, sesi.ipCountry].filter(Boolean).join(', ') : '';
       activeSessions.delete(token);
       broadcastSessions();
-      addServerLog(d.name, 'logout / mengakhiri sesi', '#F2A93B', 'logout');
+      addServerLog(d.name, `logout / mengakhiri sesi${ipText ? ` · IP ${ipText}` : ''}`, '#F2A93B', 'logout');
       if (d.role === 'viewer') {
         const waktu = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
         sendTelegramNotif(
-`🔴 <b>Pengguna Keluar</b>\n\n👤 <b>Nama</b>    : ${d.name}\n🕐 <b>Waktu</b>   : ${waktu} WITA\n⏱ <b>Durasi</b>  : ${dur} menit\n\n— <i>Layar Biru Dashboard</i>`
+`🔴 <b>Pengguna Keluar</b>\n\n👤 <b>Nama</b>    : ${d.name}\n🕐 <b>Waktu</b>   : ${waktu} WITA\n⏱ <b>Durasi</b>  : ${dur} menit\n📍 <b>IP</b>      : ${ipText}${locText ? ` (${locText})` : ''}\n\n— <i>Layar Biru Dashboard</i>`
         );
       }
     } catch {}
@@ -931,7 +1070,10 @@ app.post('/api/kick', (req, res) => {
 });
 
 app.get('/api/sessions/stream', (req, res) => {
-  try { jwt.verify(req.query.token, JWT_SECRET); } catch { return res.status(401).end(); }
+  let decoded;
+  try { decoded = jwt.verify(req.query.token, JWT_SECRET); } catch { return res.status(401).end(); }
+  // Hanya admin yang boleh menerima daftar sesi (berisi IP perangkat pengguna)
+  if (decoded.role !== 'admin') return res.status(403).end();
   res.setHeader('Content-Type',  'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection',    'keep-alive');
@@ -1046,105 +1188,6 @@ app.get('/api/proxy-video', async (req, res) => {
     }
     console.error('[PROXY] R2 error:', err.name, err.message);
     if (!res.headersSent) res.status(502).json({ error: 'Video tidak dapat dimuat dari R2' });
-  }
-});
-
-// ================================================================
-// PROXY THUMBNAIL — gambar thumbnail dari R2 (bucket tetap private)
-// GET /api/proxy-thumb?id=OBJECT_KEY&token=TOKEN
-// ================================================================
-app.get('/api/proxy-thumb', async (req, res) => {
-  const token = (req.headers['authorization'] || '').split(' ')[1] || req.query.token;
-  if (!token) return res.status(401).end();
-  try { jwt.verify(token, JWT_SECRET); } catch { return res.status(401).end(); }
-
-  const key = req.query.id;
-  if (!key || typeof key !== 'string') return res.status(400).end();
-  if (!IMG_EXT_REGEX.test(key) || (R2_PREFIX && !key.startsWith(R2_PREFIX))) return res.status(403).end();
-
-  try {
-    const out = await r2.send(new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    const ext = key.split('.').pop().toLowerCase();
-    res.setHeader('Content-Type',  out.ContentType || IMG_MIME[ext] || 'image/jpeg');
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    if (out.ContentLength != null) res.setHeader('Content-Length', out.ContentLength);
-    out.Body.on('error', () => res.destroy());
-    req.on('close', () => out.Body.destroy());
-    out.Body.pipe(res);
-  } catch (err) {
-    if (!res.headersSent) res.status(404).end();
-  }
-});
-
-// ================================================================
-// ADMIN UPLOAD — beri URL upload langsung ke R2 (video tidak lewat server)
-// POST /api/admin/upload-url  { filename, size }
-// ================================================================
-function requireAdmin(req, res) {
-  const token = (req.headers['authorization'] || '').split(' ')[1];
-  if (!token) { res.status(401).json({ success: false, message: 'Unauthorized' }); return null; }
-  try {
-    const u = jwt.verify(token, JWT_SECRET);
-    if (u.role !== 'admin') { res.status(403).json({ success: false, message: 'Hanya admin yang boleh upload' }); return null; }
-    return u;
-  } catch {
-    res.status(401).json({ success: false, message: 'Token tidak valid' });
-    return null;
-  }
-}
-
-async function r2KeyExists(key) {
-  try {
-    await r2.send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    return true;
-  } catch (err) {
-    if (err.name === 'NotFound' || err.$metadata?.httpStatusCode === 404) return false;
-    throw err;
-  }
-}
-
-app.post('/api/admin/upload-url', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-
-  try {
-    const { filename, size } = req.body || {};
-    if (typeof filename !== 'string' || !filename.trim()) {
-      return res.status(400).json({ success: false, message: 'Nama file kosong' });
-    }
-
-    const ext       = (filename.split('.').pop() || '').toLowerCase();
-    const videoType = UPLOAD_EXT[ext];
-    if (!videoType) {
-      return res.status(400).json({ success: false, message: 'Format tidak didukung. Pakai mp4, webm, mov, atau m4v.' });
-    }
-    if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
-      return res.status(400).json({ success: false, message: `Ukuran file maksimal ${Math.round(MAX_UPLOAD_BYTES / 1024 / 1024)} MB` });
-    }
-
-    // Bersihkan nama file (tanpa path / karakter aneh)
-    let base = filename.replace(/\.[^/.]+$/, '')
-      .replace(/[^\p{L}\p{N}._() -]/gu, '_')
-      .replace(/\s+/g, ' ')
-      .replace(/^\.+/, '')
-      .trim()
-      .slice(0, 120) || 'video';
-
-    // Jangan timpa file yang sudah ada
-    if (await r2KeyExists(`${R2_PREFIX}${base}.${ext}`)) {
-      base = `${base}-${Date.now().toString(36)}`;
-    }
-    const key      = `${R2_PREFIX}${base}.${ext}`;
-    const thumbKey = `${R2_PREFIX}${base}.jpg`;
-    const [videoUrl, thumbUrl] = await Promise.all([
-      getSignedUrl(r2, new PutObjectCommand({ Bucket: R2_BUCKET, Key: key,      ContentType: videoType }),    { expiresIn: 7200 }),
-      getSignedUrl(r2, new PutObjectCommand({ Bucket: R2_BUCKET, Key: thumbKey, ContentType: 'image/jpeg' }), { expiresIn: 7200 }),
-    ]);
-
-    console.log(`[UPLOAD] Admin menyiapkan upload: ${key} (${Math.round(size / 1024 / 1024)} MB)`);
-    res.json({ success: true, key, videoUrl, videoType, thumbUrl });
-  } catch (err) {
-    console.error('[UPLOAD] upload-url error:', err.name, err.message);
-    res.status(500).json({ success: false, message: 'Gagal menyiapkan upload ke R2' });
   }
 });
 
