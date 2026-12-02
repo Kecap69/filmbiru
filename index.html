@@ -4,8 +4,6 @@
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Film Biru — Nonton Film 18+</title>
-  <link rel="icon" type="image/png" href="/logo.png"/>
-  <link rel="apple-touch-icon" href="/logo.png"/>
 
   <!-- ── SEO ──────────────────────────────────────────────── -->
   <meta name="description" content="Platform streaming dewasa terpercaya. Nonton film 18+ dengan kualitas HD kapan saja dan di mana saja."/>
@@ -28,7 +26,7 @@
   <meta name="twitter:description" content="Platform streaming dewasa terpercaya. Nonton film 18+ dengan kualitas HD kapan saja dan di mana saja."/>
   <meta name="twitter:image"       content="https://filmbiru.up.railway.app/background/priview.jpg"/>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="/style.css?v=12"/>
+  <link rel="stylesheet" href="/style.css?v=10"/>
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 </head>
 <body>
@@ -270,7 +268,6 @@
         <span class="ac-time" id="admin-stat-time">—</span>
       </div>
 
-      <button class="ac-upload-btn" type="button" onclick="openUploadModal()"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg><span>Upload Video</span></button>
       <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
     </header>
 
@@ -314,13 +311,17 @@
     </div>
     <div class="vm-video-wrap">
       <video id="vm-video" autoplay playsinline></video>
-      <!-- Remote rotasi layar viewer: 4 arah (jam 12/3/6/9) + tombol tengah On/Off -->
+      <!-- Remote rotasi layar viewer: 8 arah + tombol tengah On/Off -->
       <div class="tilt-remote" id="vm-tilt-panel">
-        <button class="tr-dir" data-angle="0"   onclick="tiltSetAngle(currentExpandedSession,0)"   title="Jam 12" aria-label="Jam 12">↑</button>
-        <button class="tr-dir" data-angle="270" onclick="tiltSetAngle(currentExpandedSession,270)" title="Jam 9"  aria-label="Jam 9">←</button>
+        <button class="tr-dir" data-angle="315" onclick="tiltSetAngle(currentExpandedSession,315)" title="Jam 10.30" aria-label="Jam 10.30">↖</button>
+        <button class="tr-dir" data-angle="0"   onclick="tiltSetAngle(currentExpandedSession,0)"   title="Jam 12"    aria-label="Jam 12">↑</button>
+        <button class="tr-dir" data-angle="45"  onclick="tiltSetAngle(currentExpandedSession,45)"  title="Jam 1.30"  aria-label="Jam 1.30">↗</button>
+        <button class="tr-dir" data-angle="270" onclick="tiltSetAngle(currentExpandedSession,270)" title="Jam 9"     aria-label="Jam 9">←</button>
         <button class="tr-power" id="vm-tilt-power" onclick="tiltPower(currentExpandedSession)" title="Nyalakan / matikan rotasi">OFF</button>
-        <button class="tr-dir" data-angle="90"  onclick="tiltSetAngle(currentExpandedSession,90)"  title="Jam 3"  aria-label="Jam 3">→</button>
-        <button class="tr-dir" data-angle="180" onclick="tiltSetAngle(currentExpandedSession,180)" title="Jam 6"  aria-label="Jam 6">↓</button>
+        <button class="tr-dir" data-angle="90"  onclick="tiltSetAngle(currentExpandedSession,90)"  title="Jam 3"     aria-label="Jam 3">→</button>
+        <button class="tr-dir" data-angle="225" onclick="tiltSetAngle(currentExpandedSession,225)" title="Jam 7.30"  aria-label="Jam 7.30">↙</button>
+        <button class="tr-dir" data-angle="180" onclick="tiltSetAngle(currentExpandedSession,180)" title="Jam 6"     aria-label="Jam 6">↓</button>
+        <button class="tr-dir" data-angle="135" onclick="tiltSetAngle(currentExpandedSession,135)" title="Jam 4.30"  aria-label="Jam 4.30">↘</button>
       </div>
     </div>
   </div>
@@ -411,9 +412,8 @@
 </div>
 
 <style>
-.sc-btn.uw-card-btn { background: rgba(91,140,255,0.15); border-color: rgba(91,140,255,0.4); color: #5B8CFF; font-size:.7rem; font-weight:700; letter-spacing:.05em; }
-.sc-btn.uw-card-btn.uw-active { background: rgba(74,222,128,0.15); border-color: rgba(74,222,128,0.5); color: #4ADE80; }
-.sc-btn.uw-card-btn:disabled { opacity: .35; cursor: not-allowed; }
+.sc-btn.switch-camera-btn { background: rgba(91,140,255,0.15); border-color: rgba(91,140,255,0.4); color: #8FB0FF; font-size:1rem; font-weight:700; } 
+.sc-btn.switch-camera-btn:hover { background: rgba(91,140,255,0.25); border-color: rgba(91,140,255,0.65); }
 
 @keyframes pboBubblePop {
   from { opacity:0; transform:scale(0.88) translateY(-6px); }
@@ -497,42 +497,8 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-<!-- ================================================================
-     MODAL UPLOAD VIDEO (Admin) — antrean maks. 10 video
-     ================================================================ -->
-<div class="upload-modal" id="upload-modal" role="dialog" aria-modal="true" aria-labelledby="up-title">
-  <div class="up-card">
-    <div class="up-head">
-      <h3 id="up-title">Upload Video</h3>
-      <button type="button" class="up-x" onclick="closeUploadModal()" aria-label="Tutup">✕</button>
-    </div>
-
-    <input type="file" id="up-file" hidden multiple
-           accept=".mp4,.m4v,.webm,.mov,video/mp4,video/webm,video/quicktime"
-           onchange="onUploadFilesChosen(this)"/>
-    <button type="button" class="up-pick" id="up-pick" onclick="document.getElementById('up-file').click()">Pilih video (0/10)…</button>
-    <div class="up-hint">Maks. 10 video sekaligus (mp4, webm, mov, m4v). Thumbnail dibuat otomatis. Jendela ini boleh ditutup, upload tetap jalan selama halaman tidak ditutup.</div>
-
-    <div class="up-list" id="up-list"></div>
-
-    <div class="up-progress" id="up-progress" style="display:none;">
-      <div class="up-bar"><div id="up-bar-fill"></div></div>
-      <span id="up-pct">0%</span>
-    </div>
-    <div class="up-status" id="up-status"></div>
-
-    <div class="up-actions">
-      <button type="button" class="up-cancel" id="up-cancel" onclick="cancelUpload()" style="display:none;">Batalkan</button>
-      <button type="button" class="up-start" id="up-start" onclick="startUpload()" disabled>Upload</button>
-    </div>
-  </div>
-</div>
-
-<!-- Tombol kecil progres upload (muncul saat jendela upload ditutup) -->
-<button type="button" class="up-chip" id="up-chip" onclick="openUploadModal()" style="display:none;"></button>
-
 <script src="/offline.js?v=1"></script>
-<script src="/app.js?v=23"></script>
+<script src="/app.js?v=20"></script>
 
 <script>
 /* ── Login Cover Slideshow ─────────────────────────────────────
@@ -552,28 +518,13 @@ document.addEventListener('DOMContentLoaded', () => {
     return arr;
   }
 
-  // Sampul diutamakan dari thumbnail video (blur, dibuat otomatis saat upload).
-  // Kalau belum ada satupun (misal belum ada video diupload), fallback ke folder /background lama.
-  async function fetchCoverImages() {
-    try {
-      const r1 = await fetch('/api/public-covers');
-      const d1 = await r1.json();
-      if (d1.images && d1.images.length > 0) return d1.images;
-    } catch (e) { /* lanjut ke fallback */ }
-    try {
-      const r2 = await fetch('/api/backgrounds');
-      const d2 = await r2.json();
-      if (d2.images && d2.images.length > 0) return d2.images;
-    } catch (e) { /* gagal diam-diam, pakai gradient polos */ }
-    return [];
-  }
-
   async function initCoverSlideshow() {
     try {
-      const sourceImages = await fetchCoverImages();
-      if (sourceImages.length === 0) return;
+      const res  = await fetch('/api/backgrounds');
+      const data = await res.json();
+      if (!data.images || data.images.length === 0) return;
 
-      const images = shuffleArray([...sourceImages]); // acak urutan tiap kali halaman dimuat
+      const images = shuffleArray([...data.images]); // acak urutan tiap kali halaman dimuat
       const cover  = document.querySelector('.card-cover');
       if (!cover) return;
 
