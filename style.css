@@ -1334,17 +1334,6 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sc-ip {
-  margin-top: 1px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.62rem;
-  color: var(--muted2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: help;
-}
-.sc-ip.is-private { color: #F2B94B; }
 .sc-duration {
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.7rem;
@@ -1637,7 +1626,7 @@ html, body {
   object-fit: cover;
 }
 
-/* ── Remote rotasi layar: 3×3, tombol tengah = On/Off ─────────── */
+/* ── Remote rotasi layar: bentuk plus (+), tombol tengah = On/Off ─── */
 .tilt-remote {
   position: absolute;
   right: 10px;
@@ -1645,6 +1634,11 @@ html, body {
   z-index: 6;
   display: none;
   grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  grid-template-areas:
+    ".    up    ."
+    "left pwr   right"
+    ".    down  .";
   gap: 6px;
   padding: 8px;
   background: rgba(8,12,20,0.82);
@@ -1655,6 +1649,11 @@ html, body {
   box-shadow: 0 8px 28px rgba(0,0,0,0.5);
 }
 .tilt-remote.open { display: grid; }
+.tilt-remote .tr-dir[data-angle="0"]   { grid-area: up; }
+.tilt-remote .tr-dir[data-angle="90"]  { grid-area: right; }
+.tilt-remote .tr-dir[data-angle="180"] { grid-area: down; }
+.tilt-remote .tr-dir[data-angle="270"] { grid-area: left; }
+.tilt-remote .tr-power { grid-area: pwr; }
 .tilt-remote button {
   height: 44px;
   border-radius: 10px;
@@ -1900,15 +1899,6 @@ html, body {
 .lnt-body { flex: 1; }
 .lnt-title { font-size: 0.65rem; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px; }
 .lnt-name { font-size: 0.82rem; font-weight: 600; color: var(--text); }
-.lnt-ip {
-  margin-top: 2px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.64rem;
-  color: var(--muted2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .lnt-time { font-size: 0.65rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
 .lnt-close {
   background: none;
@@ -2104,3 +2094,158 @@ html, body {
   }
 }
 
+
+/* ================================================================
+   ADMIN: UPLOAD VIDEO
+   ================================================================ */
+.ac-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.ac-upload-btn:hover { background: var(--accent2); }
+
+.upload-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  background: rgba(0, 0, 0, 0.72);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.upload-modal.open { display: flex; }
+
+.up-card {
+  width: 100%;
+  max-width: 460px;
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.up-head { display: flex; align-items: center; justify-content: space-between; }
+.up-head h3 { font-family: 'Inter', sans-serif; font-size: 1rem; font-weight: 600; }
+.up-x {
+  background: transparent; border: none; color: var(--muted2);
+  font-size: 1.1rem; cursor: pointer; padding: 4px 8px;
+}
+.up-pick {
+  padding: 12px;
+  background: var(--bg4);
+  border: 1px dashed var(--border2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.up-pick:disabled { opacity: 0.5; cursor: not-allowed; }
+.up-hint { font-size: 0.74rem; color: var(--muted); line-height: 1.5; }
+
+.up-list { display: flex; flex-direction: column; gap: 8px; }
+.up-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px;
+  background: var(--bg4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.up-row.done { border-color: rgba(16, 185, 129, 0.45); }
+.up-row.err  { border-color: rgba(239, 68, 68, 0.55); }
+.up-row img {
+  width: 76px; aspect-ratio: 16 / 9; object-fit: cover; flex-shrink: 0;
+  background: var(--bg2); border-radius: 6px;
+}
+.up-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.up-name { font-size: 0.82rem; font-weight: 500; overflow-wrap: anywhere; }
+.up-sub  { font-size: 0.7rem; color: var(--muted2); }
+.up-row.err .up-sub { color: var(--red); }
+.up-bar-sm { height: 5px; background: var(--bg2); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+.up-bar-sm > div { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
+.up-rm {
+  background: transparent; border: none; color: var(--muted);
+  font-size: 0.95rem; cursor: pointer; padding: 6px 8px; flex-shrink: 0;
+}
+.up-rm:hover { color: var(--red); }
+
+.up-progress { display: flex; align-items: center; gap: 10px; }
+.up-bar { flex: 1; height: 8px; background: var(--bg4); border-radius: 99px; overflow: hidden; }
+#up-bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
+#up-pct { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: var(--muted2); min-width: 38px; text-align: right; }
+
+.up-status { font-size: 0.8rem; color: var(--muted2); min-height: 1.1em; line-height: 1.45; }
+.up-status.ok  { color: var(--green); }
+.up-status.err { color: var(--red); }
+
+.up-actions { display: flex; gap: 10px; }
+.up-start, .up-cancel {
+  flex: 1;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.up-start  { background: var(--accent); border: none; color: #fff; }
+.up-start:disabled { opacity: 0.45; cursor: not-allowed; }
+.up-cancel { background: transparent; border: 1px solid var(--border2); color: var(--muted2); }
+.up-cancel:hover { border-color: var(--red); color: var(--red); }
+
+/* ================================================================
+   TILT LANDSCAPE 4-KOLOM
+   Saat admin memutar layar viewer ke jam 3/jam 9 (90°/270°), viewport
+   fisik HP TIDAK berubah ukuran — hanya <body> yang di-transform secara
+   visual — jadi @media (max-width:700px) di atas tetap aktif dan
+   film-grid tetap kebaca 2 kolom walau tampilan sudah landscape.
+   Class .tilt-landscape-4col ditambahkan/dihapus oleh app.js
+   (_tiltUpdateLandscapeGrid) tepat saat sudut 90°/270° aktif/nonaktif.
+   !important dipakai karena harus menang atas media query mobile yang
+   secara kondisi viewport tetap match (sengaja, bukan override biasa).
+   ================================================================ */
+html.tilt-landscape-4col .film-grid {
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 8px !important;
+}
+html.tilt-landscape-4col .fc-info { display: none !important; }
+html.tilt-landscape-4col .fc-title-overlay { display: block !important; opacity: 0; }
+html.tilt-landscape-4col .film-card:active .fc-title-overlay,
+html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !important; }
+
+/* Tombol kecil progres saat jendela upload ditutup */
+.up-chip {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 99990;
+  display: none;
+  align-items: center;
+  max-width: calc(100% - 28px);
+  padding: 10px 16px;
+  background: var(--accent);
+  border: none;
+  border-radius: 99px;
+  color: #fff;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
