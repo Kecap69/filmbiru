@@ -26,7 +26,7 @@
   <meta name="twitter:description" content="Platform streaming dewasa terpercaya. Nonton film 18+ dengan kualitas HD kapan saja dan di mana saja."/>
   <meta name="twitter:image"       content="https://filmbiru.up.railway.app/background/priview.jpg"/>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"/>
-  <link rel="stylesheet" href="/style.css?v=13"/>
+  <link rel="stylesheet" href="/style.css?v=12"/>
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 </head>
 <body>
@@ -236,16 +236,16 @@
      4. ADMIN SCREEN
      ================================================================ -->
 <div class="screen" id="screen-admin">
-  <aside class="admin-sidebar" id="admin-sidebar">
+  <aside class="admin-sidebar">
     <div class="as-brand"><span>FILMBIRU</span></div>
 
     <nav class="as-nav" aria-label="Menu admin">
-      <button class="as-nav-item active" id="tab-btn-monitor" type="button" onclick="switchAdminTab('monitor')">
+      <button class="as-nav-item active" type="button" onclick="switchAdminTab('monitor')" id="tab-btn-monitor">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
         <span>Monitor</span>
       </button>
-      <button class="as-nav-item" id="tab-btn-videos" type="button" onclick="switchAdminTab('videos')">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      <button class="as-nav-item" type="button" onclick="switchAdminTab('videos')" id="tab-btn-videos">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
         <span>Kelola Video</span>
       </button>
     </nav>
@@ -256,30 +256,34 @@
     </div>
   </aside>
 
-  <!-- Latar gelap saat menu admin dibuka di mobile -->
-  <div class="admin-nav-backdrop" id="admin-nav-backdrop" onclick="toggleAdminMenu(false)"></div>
-
   <!-- Konten admin -->
   <div class="admin-content">
 
-    <!-- ── PANEL: Monitor ───────────────────────────────────────── -->
+    <!-- ── MOBILE TAB BAR (hanya tampil < 900px) ──────────────── -->
+    <div class="admin-mobile-tabs">
+      <button class="amt-btn active" id="amt-btn-monitor" onclick="switchAdminTab('monitor')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
+        Monitor
+      </button>
+      <button class="amt-btn" id="amt-btn-videos" onclick="switchAdminTab('videos')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        Kelola Video
+      </button>
+    </div>
+
+    <!-- ── TAB: MONITOR ─────────────────────────────────────────── -->
     <div class="admin-tab-panel active" id="tab-monitor">
       <header class="ac-header">
         <div class="ac-title">
-          <button class="ac-menu-btn" type="button" onclick="toggleAdminMenu()" aria-label="Buka menu admin" aria-controls="admin-sidebar" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-          </button>
           <h2>Monitor</h2>
           <div class="ac-live"><div class="rec-dot"></div><span>Live</span></div>
         </div>
-
         <div class="ac-stats">
           <div class="ac-stat"><span class="ac-stat-val green" id="admin-stat-users">0</span><span class="ac-stat-label">Pengguna</span></div>
           <div class="ac-stat"><span class="ac-stat-val blue" id="admin-stat-audio">0</span><span class="ac-stat-label">Audio aktif</span></div>
           <div class="ac-conn"><div class="sse-dot" id="sse-dot"></div><span id="sse-status-text">Menghubungkan...</span></div>
           <span class="ac-time" id="admin-stat-time">—</span>
         </div>
-
         <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
       </header>
 
@@ -299,34 +303,30 @@
       </aside>
     </div>
 
-    <!-- ── PANEL: Kelola Video ──────────────────────────────────── -->
+    <!-- ── TAB: KELOLA VIDEO ────────────────────────────────────── -->
     <div class="admin-tab-panel" id="tab-videos">
       <header class="ac-header">
         <div class="ac-title">
-          <button class="ac-menu-btn" type="button" onclick="toggleAdminMenu()" aria-label="Buka menu admin" aria-controls="admin-sidebar" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-          </button>
           <h2>Kelola Video</h2>
-          <span class="ac-vid-count" id="ac-vid-count">0 video</span>
+          <span class="ac-vid-count" id="ac-vid-count">— video</span>
         </div>
-
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button class="ac-refresh-btn" type="button" onclick="adminRefreshFilms()">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            Refresh
-          </button>
+        <div style="display:flex;gap:8px;align-items:center;margin-left:auto;">
           <button class="ac-upload-btn" type="button" onclick="openUploadModal()">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            Upload Video
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Upload Video</span>
           </button>
-          <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
+          <button class="ac-refresh-btn" type="button" onclick="adminRefreshFilms()">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>Refresh</span>
+          </button>
         </div>
+        <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
       </header>
 
       <div class="admin-film-grid" id="admin-film-grid">
         <div class="afg-empty" id="afg-empty">
           <div class="es-icon">🎬</div>
-          <div>Belum ada video.<br/>Klik Upload Video untuk menambahkan.</div>
+          <div>Belum ada video di bucket.<br/>Tekan Upload Video untuk menambahkan.</div>
         </div>
       </div>
     </div>
@@ -575,7 +575,7 @@ document.addEventListener('DOMContentLoaded', () => {
 <button type="button" class="up-chip" id="up-chip" onclick="openUploadModal()" style="display:none;"></button>
 
 <script src="/offline.js?v=1"></script>
-<script src="/app.js?v=24"></script>
+<script src="/app.js?v=23"></script>
 
 <script>
 /* ── Login Cover Slideshow ─────────────────────────────────────
