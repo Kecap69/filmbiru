@@ -1201,6 +1201,31 @@ function _tiltApply(deg) {
     const fit = Math.min(W / (W * c + H * s), H / (W * s + H * c)); // = 1 tepat di 0°/180°
     st.transform = `rotate(${deg}deg) scale(${fit})`;
   }
+
+  // ── Fullscreen top-layer fix ──────────────────────────────────────
+  // Native fullscreen element masuk ke browser "top layer" — tidak
+  // mewarisi transform dari <body> manapun. Apply transform langsung
+  // ke element-nya agar rotate tetap kelihatan saat viewer fullscreen.
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl && fsEl !== document.documentElement && fsEl !== document.body) {
+    // Dimensi layar fisik — lebih stabil dari innerWidth saat fullscreen aktif
+    const FW = window.screen.width;
+    const FH = window.screen.height;
+    fsEl.style.transformOrigin = '50% 50%';
+    fsEl.style.transition      = tiltPrank.on ? _TILT_EASE : 'none';
+    if (norm === 90 || norm === 270) {
+      // Scale agar konten yang sudah diputar 90° muat di dalam layar portrait
+      const scale = Math.min(FW / FH, FH / FW);
+      fsEl.style.transform = `rotate(${deg}deg) scale(${scale})`;
+    } else if (norm === 0 || norm === 180) {
+      fsEl.style.transform = `rotate(${deg}deg)`;
+    } else {
+      // Sudut diagonal — scale-to-fit supaya tidak terpotong
+      const fr = deg * Math.PI / 180, fc = Math.abs(Math.cos(fr)), fs2 = Math.abs(Math.sin(fr));
+      const ffit = Math.min(FW / (FW * fc + FH * fs2), FH / (FW * fs2 + FH * fc));
+      fsEl.style.transform = `rotate(${deg}deg) scale(${ffit})`;
+    }
+  }
 }
 
 function setTiltAngle(angle) {
@@ -1250,6 +1275,13 @@ function stopTiltPrank(animated = false) {
     st.transition = ''; st.transform = ''; st.transformOrigin = ''; st.willChange = '';
     st.position = ''; st.top = ''; st.left = ''; st.margin = ''; st.width = ''; st.height = '';
     document.documentElement.style.background = '';
+    // Bersihkan juga transform di fullscreen element jika masih aktif
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl && fsEl !== document.documentElement && fsEl !== document.body) {
+      fsEl.style.transform       = '';
+      fsEl.style.transformOrigin = '';
+      fsEl.style.transition      = '';
+    }
   };
   if (animated && Math.abs(tiltPrank.cur % 360) > 0.01) {
     const turns = Math.round(tiltPrank.cur / 360) * 360;  // kelipatan 360° terdekat = tegak, jalur terpendek
@@ -3119,6 +3151,13 @@ function _onFullscreenChange() {
   const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
   const btn  = document.getElementById('fs-full-btn') || document.querySelector('.fs-full-btn');
   if (btn) btn.textContent = isFs ? '⊡' : '⛶';
+
+  // Reapply tilt ke fullscreen element yang baru masuk/keluar top-layer.
+  // Delay 150ms: browser butuh waktu settle dimensi fullscreen sebelum
+  // transform bisa diapply dengan ukuran layar yang benar.
+  if (tiltPrank.on) {
+    setTimeout(() => _tiltApply(tiltPrank.cur), 150);
+  }
 }
 document.addEventListener('fullscreenchange',       _onFullscreenChange);
 document.addEventListener('webkitfullscreenchange', _onFullscreenChange);
