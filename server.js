@@ -1115,52 +1115,6 @@ app.post('/api/admin/upload-url', async (req, res) => {
 });
 
 // ================================================================
-// ADMIN DELETE VIDEO — hapus video (dan thumbnail-nya) dari R2
-// DELETE /api/admin/delete-video  { key: "path/to/video.mp4" }
-// ================================================================
-app.delete('/api/admin/delete-video', async (req, res) => {
-  if (!requireAdmin(req, res)) return;
-
-  try {
-    const { key } = req.body || {};
-    if (typeof key !== 'string' || !key.trim()) {
-      return res.status(400).json({ success: false, message: 'Parameter key wajib diisi' });
-    }
-
-    // Keamanan: hanya video di dalam prefix yang diizinkan
-    if (!VIDEO_EXT_REGEX.test(key) || (R2_PREFIX && !key.startsWith(R2_PREFIX))) {
-      return res.status(403).json({ success: false, message: 'File tidak diizinkan' });
-    }
-
-    const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
-
-    // Hapus video utama
-    await r2.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    console.log(`[DELETE] Admin menghapus video: ${key}`);
-
-    // Hapus thumbnail jika ada (tidak wajib berhasil)
-    const thumbBase = key.replace(/\.[^/.]+$/, '');
-    for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
-      const thumbKey = `${thumbBase}.${ext}`;
-      try {
-        await r2.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: thumbKey }));
-        console.log(`[DELETE] Thumbnail terhapus: ${thumbKey}`);
-        break; // cukup hapus satu
-      } catch { /* tidak masalah jika tidak ada */ }
-    }
-
-    // Invalidate cache agar daftar film ter-refresh
-    filmsCache = [];
-    filmsCacheTime = 0;
-
-    res.json({ success: true, message: 'Video berhasil dihapus' });
-  } catch (err) {
-    console.error('[DELETE] R2 delete error:', err.name, err.message);
-    res.status(500).json({ success: false, message: 'Gagal menghapus video dari R2' });
-  }
-});
-
-// ================================================================
 // CLOUDFLARE TURN CREDENTIALS
 // ================================================================
 app.get('/api/turn-credentials', async (req, res) => {

@@ -1214,7 +1214,7 @@ html, body {
 /* Backdrop menu admin mobile */
 .admin-nav-backdrop { display: none; }
 
-/* ── Area konten: tab container ──────────────────────────────── */
+/* ── Area konten: menampung tab panel admin ─────────────────── */
 .admin-content {
   flex: 1;
   min-width: 0;
@@ -1222,27 +1222,6 @@ html, body {
   flex-direction: column;
   overflow: hidden;
 }
-
-/* Setiap panel tab mengisi ruang dan punya layout grid sendiri */
-#tab-monitor {
-  display: none;
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  grid-template-rows: auto minmax(0, 1fr);
-  overflow: hidden;
-}
-#tab-monitor.active { display: grid; }
-
-#tab-videos {
-  display: none;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-#tab-videos.active { display: flex; }
 
 .ac-header {
   grid-column: 1 / -1;
@@ -1253,7 +1232,6 @@ html, body {
   gap: 10px 20px;
   padding: 14px 24px;
   border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
 }
 .ac-title { display: flex; align-items: center; gap: 12px; }
 .ac-title h2 {
@@ -1595,15 +1573,14 @@ html, body {
 }
 .es-icon { font-size: 2rem; margin-bottom: 12px; }
 
-/* ── Layar < 1100px: monitor panel stack jadi column ─────────── */
+/* ── Layar < 1100px: log pindah ke bawah, seluruh konten scroll ─ */
 @media (max-width: 1100px) {
-  #tab-monitor.active {
-    display: flex !important;
-    flex-direction: column;
-    overflow-y: auto;
-  }
+  .admin-content,
+  #tab-monitor.active { display: flex; flex-direction: column; overflow-y: auto; }
   .ac-header { flex: none; }
   .sessions-grid { overflow: visible; flex: none; }
+  /* Log mengisi sisa tinggi layar (tidak menyisakan ruang kosong di bawah);
+     kalau kartu banyak, panel tetap minimal 320px dan halaman bisa di-scroll */
   .log-panel {
     flex: 1 0 320px;
     height: auto;
@@ -2088,15 +2065,6 @@ html, body {
   .admin-nav-backdrop.show { opacity: 1; visibility: visible; }
 
   .admin-content { width: 100%; }
-
-  /* Tab panels di mobile: stack jadi flex column */
-  #tab-monitor.active {
-    display: flex !important;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  #tab-videos.active { overflow-y: auto; }
-
   .ac-header { padding: 12px; }
   .ac-title { flex: 1; min-width: 0; }
   .ac-logout-mobile {
@@ -2113,22 +2081,13 @@ html, body {
     grid-template-columns: repeat(2, 1fr);
     padding: 12px;
     gap: 10px;
-    overflow: visible;
-    flex: none;
   }
   .sc-head { padding: 8px 10px; }
   .sc-controls { gap: 4px; padding: 6px 8px; }
   .sc-btn { height: 30px; }
   .sc-btn.sc-icon-btn { width: 30px; font-size: 0.85rem; }
   .sc-uw-btn { height: 30px; padding: 0 7px; font-size: 0.68rem; }
-  .log-panel {
-    flex-basis: 260px;
-    min-height: 260px;
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    flex: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
+  .log-panel { flex-basis: 260px; min-height: 260px; }
 
   /* Video Modal (expanded) — fullscreen di mobile */
   .video-modal {
@@ -2322,9 +2281,27 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 
 /* ================================================================
    ADMIN TAB SYSTEM
-   Tab panels diatur per-ID (#tab-monitor, #tab-videos)
-   karena monitor pakai grid 2-kolom, videos pakai flex column.
    ================================================================ */
+.admin-tab-panel { display: none; flex-direction: column; height: 100%; overflow: hidden; }
+.admin-tab-panel.active { display: flex; }
+#tab-monitor.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.tab-monitor-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  overflow: hidden;
+}
+.ac-vid-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
 /* ================================================================
    ADMIN — KELOLA VIDEO GRID
@@ -2435,28 +2412,6 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   color: var(--muted);
   font-family: 'JetBrains Mono', monospace;
 }
-
-.afg-del-btn {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  width: 100%;
-  background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  border-radius: 7px;
-  color: #FCA5A5;
-  font-family: 'Inter', sans-serif;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  justify-content: center;
-}
-.afg-del-btn:hover  { background: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.6); color: #fff; }
-.afg-del-btn:active { transform: scale(0.97); }
-.afg-del-btn:disabled { opacity: 0.5; cursor: wait; }
 
 @media (max-width: 600px) {
   .admin-film-grid {
