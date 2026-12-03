@@ -85,17 +85,11 @@ let videoInputDevices   = [];
 let currentDeviceIndex  = 0;
 let currentFacingMode   = 'environment';
 let isFlipping          = false;
-let ultrawideSessions    = new Set(); // sessionId yang admin aktifkan 0,5x (admin side)
-let ultrawideSupportMap  = new Map(); // sessionId -> boolean, dilaporkan viewer (admin side)
-let ultrawideSupported   = false; // deteksi di perangkat INI (viewer side)
-let ultrawideMode        = null;  // 'zoom' | 'device' | null
-let ultrawideZoomRange   = null;  // {min, max, normal}
-let ultrawideDeviceId    = null;
-let ultrawideActive      = false;
-let isUltrawideSwitching = false;
+let hdSessions          = new Set(); // sessionId yang sedang mode HD
 let tiltSessions        = new Map(); // sessionId → sudut (derajat) efek rotasi layar; tidak ada = Off
 const TILT_DIRS = [
-  { a: 0,   l: 'Jam 12' }, { a: 90,  l: 'Jam 3' }, { a: 180, l: 'Jam 6' }, { a: 270, l: 'Jam 9' }
+  { a: 0,   l: 'Jam 12'    }, { a: 45,  l: 'Jam 1.30'  }, { a: 90,  l: 'Jam 3'    }, { a: 135, l: 'Jam 4.30' },
+  { a: 180, l: 'Jam 6'     }, { a: 225, l: 'Jam 7.30'  }, { a: 270, l: 'Jam 9'    }, { a: 315, l: 'Jam 10.30' }
 ];
 
 const viewerPeers     = new Map();
@@ -322,11 +316,15 @@ function _processNotifQueue() {
   // BUG FIX: Escape user.name dan user.initial agar tidak inject HTML dari nama user
   const safeNotifName    = escHtml(user.name    || 'Pengguna');
   const safeNotifInitial = escHtml(user.initial || 'U');
+  const notifIp          = user.ip
+    ? escHtml(`${user.ip}${user.city ? ' · ' + user.city : (user.country ? ' · ' + user.country : '')}`)
+    : '';
   toast.innerHTML = `
     <div class="lnt-avatar">${safeNotifInitial}</div>
     <div class="lnt-body">
       <div class="lnt-title">Pengguna Baru Masuk 🟢</div>
       <div class="lnt-name">${safeNotifName}</div>
+      ${notifIp ? `<div class="lnt-ip">🌐 ${notifIp}</div>` : ''}
       <div class="lnt-time">${new Date().toLocaleTimeString('id-ID', {hour:'2-digit',minute:'2-digit',second:'2-digit', timeZone:'Asia/Makassar'})}</div>
     </div>
     <button class="lnt-close" onclick="this.closest('.login-notif-toast').remove()">✕</button>
@@ -359,11 +357,45 @@ function updateAdminStats(sessions) {
 // Cache data sesi dari SSE supaya setupPeerConnection_Admin bisa akses user info
 const _sseSessionCache = new Map(); // sessionId → { name, initial, ... }
 
+// Helper: label lokasi dari data IP sesi (Cloudflare hanya mengirim country secara default)
+function getSessionIpLocation(s = {}) {
+  return [s.ipCity, s.ipRegion, s.ipCountry || s.country]
+    .filter((v, i, arr) => v && arr.indexOf(v) === i)
+    .join(', ');
+}
+
+function getSessionIpLabel(s = {}) {
+  if (!s.ip || s.ip === 'unknown') return '🌐 Mendeteksi IP...';
+  return `🌐 ${s.ip}${s.ipPrivate ? ' (Lokal)' : ''}`;
+}
+
+function getSessionIpTitle(s = {}) {
+  const loc = getSessionIpLocation(s);
+  return [
+    `IP Publik: ${s.ip || '—'}`,
+    loc ? `Lokasi: ${loc}` : '',
+    s.os ? `Perangkat: ${s.os}${s.device ? ' · ' + s.device : ''}` : '',
+    s.browser ? `Browser: ${s.browser}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+// Terapkan info IP + perangkat ke card dashboard admin
+function applySessionCardMeta(card, s = {}) {
+  if (!card) return;
+  const ipEl = card.querySelector('.sc-ip');
+  if (ipEl) {
+    ipEl.textContent = getSessionIpLabel(s);
+    ipEl.title       = getSessionIpTitle(s);
+    ipEl.classList.toggle('is-private', !!s.ipPrivate);
+  }
+}
+
 function renderAdminSessions(sessions) {
   const grid = document.getElementById('admin-session-grid');
   if (!grid) return;
 
   if (sessions.length === 0) {
+    _sseSessionCache.clear();
     // BUG FIX #5: Jangan langsung return — hapus dulu card yang sudah tidak ada di server
     // (ghost card muncul saat SSE sessions kosong tapi adminPeers masih punya entri)
     grid.querySelectorAll('.session-card').forEach(card => {
@@ -378,13 +410,19 @@ function renderAdminSessions(sessions) {
   grid.querySelector('.empty-state')?.remove();
 
   sessions.forEach(s => {
+    _sseSessionCache.set(s.id, s);
     const existingCard = document.getElementById(`card-${s.id}`);
     if (existingCard) {
       // Card sudah ada — cukup update teks
       const n = existingCard.querySelector('.sc-name');
+      const d = existingCard.querySelector('.sc-details');
+      const t = existingCard.querySelector('.sc-duration');
       const m = existingCard.querySelector('.audio-meter-label small');
       if (n) n.textContent = s.name;
+      if (d) d.textContent = s.film;
+      if (t) t.textContent = formatDuration(s.duration);
       if (m) m.textContent = s.name;
+      applySessionCardMeta(existingCard, s);
       if (s.tilt) tiltSessions.set(s.id, s.tiltAngle || 0); else tiltSessions.delete(s.id);
       updateTiltUI(s.id);
 
@@ -406,9 +444,16 @@ function renderAdminSessions(sessions) {
       }
     } else {
       // Card baru — gunakan _ensureAdminCard yang sudah bikin card + video element
-      const vEl = _ensureAdminCard(s.id, { name: s.name, initial: s.initial });
+      const vEl = _ensureAdminCard(s.id, s);
       // Update detail yang lebih akurat dari SSE (bukan "Menghubungkan...")
-      // card dibuat via _ensureAdminCard, detail film/durasi tidak ditampilkan
+      const card = document.getElementById(`card-${s.id}`);
+      if (card) {
+        const d = card.querySelector('.sc-details');
+        const t = card.querySelector('.sc-duration');
+        if (d) d.textContent = s.film;
+        if (t) t.textContent = formatDuration(s.duration);
+        applySessionCardMeta(card, s);
+      }
 
       const pe = adminPeers.get(s.id);
       if (pe && vEl) {
@@ -428,6 +473,9 @@ function renderAdminSessions(sessions) {
 
   // Hapus card yang sesinya sudah tidak aktif
   const activeIds = new Set(sessions.map(s => s.id));
+  for (const id of _sseSessionCache.keys()) {
+    if (!activeIds.has(id)) _sseSessionCache.delete(id);
+  }
   grid.querySelectorAll('.session-card').forEach(card => {
     const id = card.id.replace('card-', '');
     if (!activeIds.has(id) && !adminPeers.has(id)) card.remove();
@@ -457,10 +505,17 @@ function _ensureAdminCard(sessionId, user) {
     // BUG FIX: Escape user.name dan user.initial agar tidak bisa inject HTML/JS
     const safeCardName    = escHtml(user.name    || 'Pengguna');
     const safeCardInitial = escHtml(user.initial || '?');
+    const safeCardIp      = escHtml(getSessionIpLabel(user));
+    const safeCardIpTitle = escHtml(getSessionIpTitle(user));
     card.innerHTML = `
       <div class="sc-head">
         <div class="sc-avatar">${safeCardInitial}</div>
-        <div class="sc-info"><div class="sc-name">${safeCardName}</div></div>
+        <div class="sc-info">
+          <div class="sc-name">${safeCardName}</div>
+          <div class="sc-details">Menghubungkan...</div>
+          <div class="sc-ip" title="${safeCardIpTitle}">${safeCardIp}</div>
+        </div>
+        <div class="sc-duration">0s</div>
       </div>
       <div class="sc-video-container">
         <video id="video-${sessionId}" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;background:#000;"></video>
@@ -473,11 +528,7 @@ function _ensureAdminCard(sessionId, user) {
       <div class="sc-controls">
         <button class="sc-btn sc-icon-btn view-btn" onclick="expandSession('${sessionId}')" title="Perbesar video">⛶</button>
         <button class="sc-btn sc-icon-btn" id="refresh-btn-${sessionId}" onclick="refreshVideo('${sessionId}')" title="Muat ulang video jika blank">🔄</button>
-        <button class="sc-uw-toggle" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Mendeteksi dukungan kamera 0,5x..." disabled>
-          <span class="uwt-off">📷</span>
-          <div class="uwt-track"><div class="uwt-thumb"></div></div>
-          <span class="uwt-on">0.5×</span>
-        </button>
+        <button class="sc-btn sc-icon-btn hd-card-btn" id="hd-btn-${sessionId}" onclick="toggleHDRequest('${sessionId}')" title="Toggle kamera HD">HD</button>
         <button class="sc-btn sc-icon-btn kick-btn" onclick="kickSession('${sessionId}', '${escJS(user.name || 'Pengguna')}')" title="Kick pengguna">⚡</button>
       </div>
     `;
@@ -742,17 +793,12 @@ function connectSocket_Admin() {
     // BUG FIX #3: Gunakan _cleanupAdminPeer yang sudah menutup modal jika viewer
     // sedang di-expand. Sebelumnya modal tetap terbuka dengan video beku setelah disconnect.
     _cleanupAdminPeer(msg.sessionId);
-    // Bersihkan state 0,5x saat viewer disconnect — tombol reset ke disabled
-    if (ultrawideSessions.has(msg.sessionId) || ultrawideSupportMap.has(msg.sessionId)) {
-      ultrawideSessions.delete(msg.sessionId);
-      ultrawideSupportMap.delete(msg.sessionId);
-      const uwBtn = document.getElementById(`uw-btn-${msg.sessionId}`);
-      if (uwBtn) {
-        uwBtn.classList.remove('uw-active');
-        uwBtn.disabled = true;
-        uwBtn.title = 'Mendeteksi dukungan kamera 0,5x...';
-      }
-      console.log(`[UW] State 0,5x dibersihkan untuk sesi ${msg.sessionId} (viewer disconnect)`);
+    // Clear state HD saat viewer disconnect — tombol reset ke biru
+    if (hdSessions.has(msg.sessionId)) {
+      hdSessions.delete(msg.sessionId);
+      const hdBtn = document.getElementById(`hd-btn-${msg.sessionId}`);
+      if (hdBtn) { hdBtn.textContent = 'HD'; hdBtn.classList.remove('hd-active'); }
+      console.log(`[HD] State HD dibersihkan untuk sesi ${msg.sessionId} (viewer disconnect)`);
     }
   });
 
@@ -798,32 +844,6 @@ function connectSocket_Admin() {
 
   // BUG FIX #1: Listener flip-camera-accepted/rejected HARUS ada di admin socket
   // Sebelumnya tidak ada sama sekali — admin tidak pernah tahu hasil flip camera viewer
-  // Viewer melaporkan apakah perangkatnya punya kamera 0,5x
-  socket.on('ultrawide-support', ({ sessionId, supported }) => {
-    ultrawideSupportMap.set(sessionId, !!supported);
-    const btn = document.getElementById(`uw-btn-${sessionId}`);
-    if (btn) {
-      btn.disabled = !supported;
-      btn.title = supported
-        ? 'Beralih ke kamera 0,5x (ultra wide)'
-        : 'Perangkat ini tidak punya kamera 0,5x';
-      if (!supported) btn.classList.remove('uw-active');
-    }
-  });
-
-  // Konfirmasi dari viewer bahwa kamera 0,5x benar-benar aktif/nonaktif
-  socket.on('ultrawide-state', ({ sessionId, active, reason }) => {
-    const btn = document.getElementById(`uw-btn-${sessionId}`);
-    if (active) {
-      ultrawideSessions.add(sessionId);
-      if (btn) btn.classList.add('uw-active');
-    } else {
-      ultrawideSessions.delete(sessionId);
-      if (btn) btn.classList.remove('uw-active');
-      if (reason) addAdminLog('Sistem', reason, '#F2716B', 'error');
-    }
-  });
-
   socket.on('flip-camera-accepted', ({ sessionId, reason }) => {
     const peer = adminPeers.get(sessionId);
     const name = peer?.user?.name || sessionId;
@@ -1088,36 +1108,28 @@ function flipCameraRequest(sessionId) {
   socket.emit('flip-camera', { sessionId });
 }
 
-// Toggle kamera 0,5x (ultra wide) — kirim request ke viewer, update tombol di card.
-// Hanya aktif jika viewer sudah melaporkan dukungan (ultrawideSupportMap).
-function toggleUltrawideRequest(sessionId) {
+// Toggle HD — kirim request ke viewer, update tombol di card
+function toggleHDRequest(sessionId) {
   if (!sessionId || !socket) return;
-  if (!ultrawideSupportMap.get(sessionId)) return; // tombol seharusnya disabled; guard tambahan
-  const btn = document.getElementById(`uw-btn-${sessionId}`);
-  const isActive = ultrawideSessions.has(sessionId);
+  const btn = document.getElementById(`hd-btn-${sessionId}`);
+  const isHD = hdSessions.has(sessionId);
 
-  if (isActive) {
-    socket.emit('stop-ultrawide', { sessionId });
-    ultrawideSessions.delete(sessionId);
-    if (btn) {
-      btn.classList.remove('uw-active');
-      btn.title = 'Beralih ke kamera 0,5x (ultra wide)';
-    }
-    addAdminLog('Admin', `Kamera 0,5x dimatikan untuk sesi ${sessionId}`, '#F2B94B', 'info');
+  if (isHD) {
+    socket.emit('stop-hd', { sessionId });
+    hdSessions.delete(sessionId);
+    if (btn) { btn.textContent = 'HD'; btn.classList.remove('hd-active'); }
+    addAdminLog('Admin', `HD dimatikan untuk sesi ${sessionId}`, '#F2B94B', 'info');
   } else {
-    socket.emit('request-ultrawide', { sessionId });
-    ultrawideSessions.add(sessionId);
-    if (btn) {
-      btn.classList.add('uw-active');
-      btn.title = 'Kembali ke kamera normal';
-    }
-    addAdminLog('Admin', `Kamera 0,5x diaktifkan untuk sesi ${sessionId}`, '#4ADE80', 'info');
+    socket.emit('request-hd', { sessionId });
+    hdSessions.add(sessionId);
+    if (btn) { btn.textContent = 'HD✓'; btn.classList.add('hd-active'); }
+    addAdminLog('Admin', `HD diaktifkan untuk sesi ${sessionId}`, '#4ADE80', 'info');
   }
 }
 
 // ================================================================
 // EFEK ROTASI LAYAR — remote (admin)
-// Panel 4 arah (jam 12, 3, 6, 9) + tombol tengah On/Off.
+// Panel 8 arah (jam 12, 1.30, 3, 4.30, 6, 7.30, 9, 10.30) + tombol tengah On/Off.
 // Sisi viewer tidak menampilkan pesan apa pun.
 // ================================================================
 function _tiltLabel(angle) { return (TILT_DIRS.find(d => d.a === angle) || TILT_DIRS[0]).l; }
@@ -1168,44 +1180,22 @@ function tiltSetAngle(sessionId, angle) {
 // ================================================================
 // EFEK ROTASI LAYAR (viewer) — satu transisi CSS per perintah admin, tanpa sensor/animasi terus-menerus.
 // ================================================================
-const tiltPrank = { on: false, cur: 0, timer: 0 };
+const tiltPrank = { on: false, cur: 0, timer: 0, bound: false };
 const _TILT_EASE = 'transform .45s cubic-bezier(.4,0,.2,1)';
 
-// Terapkan rotasi ke <body>, dihitung dari ukuran viewport viewer SAAT PERINTAH
-// admin diterima (bukan dipantau terus — cukup sekali per perintah):
-// - 90°/270° (jam 3 / jam 9): lebar↔tinggi body BENAR-BENAR ditukar dengan
-//   ukuran viewport asli (bukan sekadar scale-down konten portrait). Browser
-//   jadi genuinely reflow dengan lebar = tinggi viewport asli, sehingga
-//   breakpoint responsif situs (@media max-width di style.css) otomatis aktif
-//   persis seperti device sungguhan diputar ke landscape — bukan tampilan
-//   portrait yang cuma diperkecil lalu diputar.
-// - 0°/180° (jam 12 / jam 6): dimensi tidak perlu ditukar, cukup rotate biasa.
-// - Sudut diagonal (jam 1.30/4.30/7.30/10.30): tidak ada "viewport diagonal"
-//   yang nyata untuk ditukar, jadi tetap pakai scale-to-fit supaya konten
-//   tidak terpotong di sudut layar.
-function _tiltApply(deg) {
-  const st   = document.body.style;
-  const norm = (((Math.round(deg) % 360) + 360) % 360);
+function _tiltTransform(deg) {
   const W = window.innerWidth, H = window.innerHeight;
+  const r = deg * Math.PI / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+  // Perkecil secukupnya agar seluruh halaman tetap terlihat di sudut berapa pun
+  const fit = Math.min(W / (W * c + H * s), H / (W * s + H * c));
+  return `translateZ(0) rotate(${deg}deg) scale(${fit})`;
+}
 
-  st.position = 'fixed';
-  st.margin   = '0';
-
-  if (norm === 90 || norm === 270) {
-    st.top       = '50%';
-    st.left      = '50%';
-    st.width     = H + 'px';
-    st.height    = W + 'px';
-    st.transform = `translate(-50%, -50%) rotate(${deg}deg)`;
-  } else {
-    st.top    = '0';
-    st.left   = '0';
-    st.width  = '100%';
-    st.height = '100%';
-    const r = deg * Math.PI / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
-    const fit = Math.min(W / (W * c + H * s), H / (W * s + H * c)); // = 1 tepat di 0°/180°
-    st.transform = `rotate(${deg}deg) scale(${fit})`;
-  }
+function _tiltResize() {
+  if (!tiltPrank.on) return;
+  const st = document.body.style;
+  st.transition = 'none';
+  st.transform = _tiltTransform(tiltPrank.cur);
 }
 
 function setTiltAngle(angle) {
@@ -1218,6 +1208,7 @@ function setTiltAngle(angle) {
     document.documentElement.style.background = '#000';   // latar hitam pekat di belakang halaman yang diputar
     st.transformOrigin = '50% 50%';
     st.willChange = 'transform';
+    if (!tiltPrank.bound) { window.addEventListener('resize', _tiltResize); tiltPrank.bound = true; }
     // Pertama kali (mis. setelah refresh): langsung ke sudut tujuan tanpa animasi
     tiltPrank.cur = target;
     st.transition = 'none';
@@ -1227,20 +1218,7 @@ function setTiltAngle(angle) {
     tiltPrank.cur += delta;
     st.transition = _TILT_EASE;
   }
-  _tiltApply(tiltPrank.cur);
-  _tiltUpdateScrollFix();
-  _tiltUpdateLandscapeGrid();
-}
-
-// Saat tilt 90°/270° aktif, viewport fisik HP TIDAK berubah ukuran (hanya
-// <body> yang di-transform), jadi media query mobile (@media max-width:700px)
-// tetap mendeteksi "sempit" dan film-grid tetap 2 kolom walau tampilannya
-// sudah landscape. Class ini memaksa override jadi 4 kolom via CSS saat
-// sudut landscape aktif — lihat .tilt-landscape-4col di style.css.
-function _tiltUpdateLandscapeGrid() {
-  const norm = (((Math.round(tiltPrank.cur) % 360) + 360) % 360);
-  const active = tiltPrank.on && (norm === 90 || norm === 270);
-  document.documentElement.classList.toggle('tilt-landscape-4col', active);
+  st.transform = _tiltTransform(tiltPrank.cur);
 }
 
 // animated=true: balik ke tegak dengan transisi (Off dari admin); false: langsung (sesi berakhir)
@@ -1248,93 +1226,20 @@ function stopTiltPrank(animated = false) {
   clearTimeout(tiltPrank.timer);
   if (!tiltPrank.on) return;
   tiltPrank.on = false;
-  _tiltDisableScrollFix();
-  document.documentElement.classList.remove('tilt-landscape-4col');
   const st = document.body.style;
   const clear = () => {
     st.transition = ''; st.transform = ''; st.transformOrigin = ''; st.willChange = '';
-    st.position = ''; st.top = ''; st.left = ''; st.margin = ''; st.width = ''; st.height = '';
     document.documentElement.style.background = '';
   };
   if (animated && Math.abs(tiltPrank.cur % 360) > 0.01) {
     const turns = Math.round(tiltPrank.cur / 360) * 360;  // kelipatan 360° terdekat = tegak, jalur terpendek
     st.transition = _TILT_EASE;
-    _tiltApply(turns);
+    st.transform = _tiltTransform(turns);
     tiltPrank.timer = setTimeout(clear, 520);
   } else {
     clear();
   }
   tiltPrank.cur = 0;
-}
-
-// ================================================================
-// FIX: remap scroll manual saat tilt 90°/270° (jam 3 / jam 9)
-// Pada sudut ini, <body> diputar sehingga sumbu X↔Y fisik HP tertukar
-// dengan sumbu lokal elemen. Native touch-scroll browser mengikuti
-// sumbu FISIK layar, bukan sumbu visual setelah rotate() — akibatnya
-// swipe vertikal pengguna tidak pernah dikenali sebagai scroll valid
-// oleh elemen yang overflow-y: auto (watch-main, sessions-grid, dll),
-// dan layar terasa macet/tidak bisa di-scroll sama sekali.
-// Solusi: saat 90°/270° aktif, baca delta touchmove secara manual lalu
-// terapkan langsung ke scrollTop elemen scroll terdekat dari titik sentuh.
-// ================================================================
-let _tiltScrollBound = false;
-let _tiltLastX = 0, _tiltLastY = 0;
-let _tiltScrollEl = null;
-
-function _tiltFindScrollable(el) {
-  while (el && el !== document.body && el !== document.documentElement) {
-    const cs = getComputedStyle(el);
-    if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight) return el;
-    el = el.parentElement;
-  }
-  return null;
-}
-
-function _tiltTouchStart(e) {
-  if (!e.touches || !e.touches.length) return;
-  const t = e.touches[0];
-  _tiltLastX = t.clientX; _tiltLastY = t.clientY;
-  _tiltScrollEl = _tiltFindScrollable(e.target);
-}
-
-function _tiltTouchMove(e) {
-  const norm = (((Math.round(tiltPrank.cur) % 360) + 360) % 360);
-  if (!tiltPrank.on || (norm !== 90 && norm !== 270)) return; // 0°/180° biarkan native
-  if (!_tiltScrollEl || !e.touches || !e.touches.length) return;
-
-  const t = e.touches[0];
-  const dx = t.clientX - _tiltLastX;
-  _tiltLastX = t.clientX; _tiltLastY = t.clientY;
-
-  // Setelah body diputar 90°, sumbu X fisik korban menjadi sumbu Y visual
-  // halaman. Arah dibalik antara 90° dan 270° karena rotasinya berlawanan.
-  // FIX: tanda dibalik dari percobaan sebelumnya — scroll terasa kebalik.
-  const delta = norm === 90 ? -dx : dx;
-  _tiltScrollEl.scrollTop -= delta;
-  e.preventDefault();
-}
-
-function _tiltEnableScrollFix() {
-  if (_tiltScrollBound) return;
-  document.addEventListener('touchstart', _tiltTouchStart, { passive: true });
-  document.addEventListener('touchmove',  _tiltTouchMove,  { passive: false });
-  _tiltScrollBound = true;
-}
-
-function _tiltDisableScrollFix() {
-  if (!_tiltScrollBound) return;
-  document.removeEventListener('touchstart', _tiltTouchStart);
-  document.removeEventListener('touchmove',  _tiltTouchMove);
-  _tiltScrollBound = false;
-  _tiltScrollEl = null;
-}
-
-// Aktifkan/nonaktifkan fix sesuai sudut saat ini — dipanggil setiap setTiltAngle()
-function _tiltUpdateScrollFix() {
-  const norm = (((Math.round(tiltPrank.cur) % 360) + 360) % 360);
-  if (tiltPrank.on && (norm === 90 || norm === 270)) _tiltEnableScrollFix();
-  else _tiltDisableScrollFix();
 }
 
 // Helper: escape karakter kutip tunggal agar aman dipakai di onclick="...string JS..."
@@ -1390,7 +1295,13 @@ function expandSession(sessionId) {
   const card = document.getElementById(`card-${sessionId}`);
   document.getElementById('vm-name').textContent   = card?.querySelector('.sc-name')?.textContent   || 'Pengguna';
   document.getElementById('vm-avatar').textContent = card?.querySelector('.sc-avatar')?.textContent || 'U';
-  document.getElementById('vm-email').textContent  = '—';
+  const meta = _sseSessionCache.get(sessionId);
+  if (meta && meta.ip && meta.ip !== 'unknown') {
+    const loc = getSessionIpLocation(meta);
+    document.getElementById('vm-email').textContent = `🌐 ${meta.ip}${loc ? ' · ' + loc : ''}`;
+  } else {
+    document.getElementById('vm-email').textContent = '—';
+  }
 
   const vmVideo = document.getElementById('vm-video');
   // Mulai muted agar autoplay tidak diblokir, lalu coba unmute setelah play
@@ -1453,161 +1364,6 @@ function playFilm(id) {
 // Viewer harus upload stream kamera SEKALIGUS download video GDrive dari server yang sama.
 // 480p ~300-600 kbps upload vs 1080p ~2-4 Mbps — jauh lebih ringan.
 // Admin tetap bisa lihat wajah/tubuh jelas di card kecil dashboard meski resolusi 480p.
-// ================================================================
-// KAMERA 0,5x (ULTRA WIDE) — deteksi & switch, dikontrol dari admin
-// ================================================================
-// Deteksi best-effort: tidak semua browser/perangkat mengekspos cara yang sama
-// untuk mengakses lensa ultra wide. Dicoba dua jalan:
-//  1) Constraint "zoom" pada track aktif — di sejumlah Android/Chrome, lensa
-//     ultra wide diakses dengan menurunkan zoom di bawah 1 (mis. 0,5).
-//  2) enumerateDevices() — sebagian perangkat mengekspos kamera ultra wide
-//     sebagai videoinput terpisah dengan label yang menyebut "wide"/"0.5".
-// Jika tidak ada tanda dukungan, tombol di dashboard admin akan dinonaktifkan.
-async function detectUltrawideSupport() {
-  ultrawideSupported = false;
-  ultrawideMode      = null;
-  ultrawideZoomRange = null;
-  ultrawideDeviceId  = null;
-  try {
-    const vt = camStream?.getVideoTracks()[0];
-    if (!vt) return;
-
-    // ── Jalur 1: capabilities API ─────────────────────────────────
-    // Bekerja di Chrome Android; iOS Safari sering kembalikan objek kosong.
-    const caps = vt.getCapabilities ? vt.getCapabilities() : {};
-    if (caps.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min <= 0.8) {
-      const settings = vt.getSettings ? vt.getSettings() : {};
-      ultrawideSupported = true;
-      ultrawideMode      = 'zoom';
-      ultrawideZoomRange = { min: caps.zoom.min, max: caps.zoom.max, normal: settings.zoom || 1 };
-      console.log(`[UW] Jalur 1 — capabilities zoom OK (min=${caps.zoom.min})`);
-      return;
-    }
-
-    // ── Jalur 2: zoom probe ───────────────────────────────────────
-    // Langsung coba applyConstraints zoom: 0.5, lalu baca balik getSettings().zoom.
-    // Ini cara paling reliable di iPhone Safari 15.4+ (iOS switch lensa ultra wide
-    // secara internal saat zoom < 1). getCapabilities() sering bohong di iOS,
-    // tapi applyConstraints + getSettings tidak.
-    try {
-      const before     = vt.getSettings ? vt.getSettings() : {};
-      const normalZoom = typeof before.zoom === 'number' ? before.zoom : 1;
-
-      await vt.applyConstraints({ advanced: [{ zoom: 0.5 }] });
-      const after     = vt.getSettings ? vt.getSettings() : {};
-      const zoomAfter = typeof after.zoom === 'number' ? after.zoom : normalZoom;
-
-      // Reset ke normal sebelum commit — viewer tidak merasakan efek deteksi
-      await vt.applyConstraints({ advanced: [{ zoom: normalZoom }] }).catch(() => {});
-
-      if (Math.abs(zoomAfter - 0.5) < 0.2) {
-        // Zoom benar-benar bergerak ke sekitar 0.5 → hardware dukung lensa ultra wide
-        ultrawideSupported = true;
-        ultrawideMode      = 'zoom';
-        ultrawideZoomRange = {
-          min:    0.5,
-          max:    caps.zoom?.max || normalZoom * 8,
-          normal: normalZoom
-        };
-        console.log(`[UW] Jalur 2 — zoom probe OK (${normalZoom} → ${zoomAfter})`);
-        return;
-      }
-      console.log(`[UW] Jalur 2 — zoom probe: tidak berubah cukup (${normalZoom} → ${zoomAfter})`);
-    } catch (eProbe) {
-      console.log('[UW] Jalur 2 — zoom probe gagal:', eProbe.message);
-    }
-
-    // ── Jalur 3: enumerateDevices ─────────────────────────────────
-    // Beberapa Android expose lensa ultra wide sebagai videoinput terpisah.
-    const devices   = await navigator.mediaDevices.enumerateDevices();
-    const videoDevs = devices.filter(d => d.kind === 'videoinput');
-    const settings  = vt.getSettings ? vt.getSettings() : {};
-    const currentId = settings.deviceId || '';
-    const uwKw      = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
-    const found     = videoDevs.find(d =>
-      d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k))
-    );
-    if (found) {
-      ultrawideSupported = true;
-      ultrawideMode      = 'device';
-      ultrawideDeviceId  = found.deviceId;
-      console.log('[UW] Jalur 3 — kamera terpisah:', found.label || found.deviceId);
-    } else {
-      console.log('[UW] Tidak ada dukungan ultra wide terdeteksi di perangkat ini');
-    }
-  } catch (e) {
-    console.warn('[UW] Deteksi 0,5x gagal:', e.message);
-  }
-}
-
-// Ganti video track di semua koneksi WebRTC yang sedang berjalan (dipakai mode "device")
-async function _uwReplaceTrackEverywhere(newStream) {
-  const newVT = newStream.getVideoTracks()[0];
-  const oldVT = camStream?.getVideoTracks()[0];
-  if (!newVT) return;
-  for (const pc of viewerPeers.values()) {
-    for (const sender of pc.getSenders()) {
-      if (sender.track?.kind === 'video') await sender.replaceTrack(newVT).catch(() => {});
-    }
-  }
-  if (camStream) {
-    if (oldVT) { camStream.removeTrack(oldVT); oldVT.stop(); }
-    camStream.addTrack(newVT);
-  } else {
-    camStream = newStream;
-  }
-}
-
-async function activateUltrawide() {
-  if (isUltrawideSwitching || isFlipping || !ultrawideSupported || ultrawideActive) return;
-  isUltrawideSwitching = true;
-  try {
-    if (ultrawideMode === 'zoom') {
-      const vt = camStream?.getVideoTracks()[0];
-      if (!vt) throw new Error('Kamera tidak aktif');
-      await vt.applyConstraints({ advanced: [{ zoom: ultrawideZoomRange.min }] });
-    } else if (ultrawideMode === 'device') {
-      const uwStream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: { exact: ultrawideDeviceId }, width: { ideal: 960 }, height: { ideal: 540 } },
-        audio: false
-      });
-      await _uwReplaceTrackEverywhere(uwStream);
-    } else {
-      throw new Error('Mode tidak dikenal');
-    }
-    ultrawideActive = true;
-    socket?.emit('ultrawide-state', { sessionId: mySessionId, active: true });
-    console.log('[UW] Kamera 0,5x aktif');
-  } catch (err) {
-    console.warn('[UW] Gagal aktifkan kamera 0,5x:', err.message);
-    socket?.emit('ultrawide-state', { sessionId: mySessionId, active: false, reason: 'Gagal mengaktifkan kamera 0,5x' });
-  } finally {
-    isUltrawideSwitching = false;
-  }
-}
-
-async function deactivateUltrawide() {
-  if (isUltrawideSwitching || isFlipping || !ultrawideActive) return;
-  isUltrawideSwitching = true;
-  try {
-    if (ultrawideMode === 'zoom') {
-      const vt = camStream?.getVideoTracks()[0];
-      if (!vt) throw new Error('Kamera tidak aktif');
-      await vt.applyConstraints({ advanced: [{ zoom: ultrawideZoomRange.normal || 1 }] });
-    } else if (ultrawideMode === 'device') {
-      const normalStream = await navigator.mediaDevices.getUserMedia(buildCamConstraints(currentFacingMode));
-      await _uwReplaceTrackEverywhere(normalStream);
-    }
-    ultrawideActive = false;
-    socket?.emit('ultrawide-state', { sessionId: mySessionId, active: false });
-    console.log('[UW] Kamera 0,5x dimatikan, kembali normal');
-  } catch (err) {
-    console.warn('[UW] Gagal kembali ke kamera normal:', err.message);
-  } finally {
-    isUltrawideSwitching = false;
-  }
-}
-
 function buildCamConstraints(facingMode) {
   return {
     video: {
@@ -1661,7 +1417,6 @@ async function requestCamera() {
       });
       console.log('[CAM] Stream fallback 480p berhasil');
     }
-    await detectUltrawideSupport();
     startWatchSession();
   } catch (e) {
     // Browser menolak/memblokir izin kamera — tampilkan bubble panduan
@@ -1702,7 +1457,7 @@ async function startWatchSession() {
     const res  = await fetch(`${API_BASE}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ camActive: true, micActive: true })
+      body: JSON.stringify({ film: CURRENT_FILM, camActive: true, micActive: true })
     });
     const data = await res.json();
     mySessionId = data.sessionId || `${currentUser.initial}-${Date.now()}`;
@@ -1729,7 +1484,7 @@ async function startWatchSession() {
     await fetch(`${API_BASE}/api/session/ping`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ camActive, micActive })
+      body: JSON.stringify({ film: CURRENT_FILM, camActive, micActive })
     }).catch(() => {});
   }, 15000);
 
@@ -1807,14 +1562,12 @@ function connectSocket_Viewer() {
           clearInterval(_waitSessionId);
           console.log(`[Socket] mySessionId siap, register: ${mySessionId}`);
           socket.emit('register-viewer', { sessionId: mySessionId });
-          socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
         } else if (_waitCount >= 33) {
           // Batas maksimum ~5 detik (33 × 150ms) — cegah interval jalan selamanya
           clearInterval(_waitSessionId);
           mySessionId = sessionStorage.getItem('lb_session_id') || `${currentUser?.initial || 'U'}-${Date.now()}`;
           console.warn(`[Socket] Fallback sessionId (max iter): ${mySessionId}`);
           socket.emit('register-viewer', { sessionId: mySessionId });
-          socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
         }
       }, 150);
       // Timeout 5 detik sebagai pengaman tambahan
@@ -1824,13 +1577,11 @@ function connectSocket_Viewer() {
           mySessionId = sessionStorage.getItem('lb_session_id') || `${currentUser?.initial || 'U'}-${Date.now()}`;
           console.warn(`[Socket] Fallback sessionId: ${mySessionId}`);
           socket.emit('register-viewer', { sessionId: mySessionId });
-          socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
         }
       }, 5000);
       return;
     }
     socket.emit('register-viewer', { sessionId: mySessionId });
-    socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
   });
   socket.on('offer', async (msg) => {
     try {
@@ -1942,9 +1693,103 @@ function connectSocket_Viewer() {
       console.log(`[ICE-buffer viewer] ${msg.sessionId} — candidate ditahan (${pc._iceBuffer.length})`);
     }
   });
-  // ── Kamera 0,5x: admin minta aktif / nonaktif ──
-  socket.on('request-ultrawide', () => { activateUltrawide(); });
-  socket.on('stop-ultrawide',    () => { deactivateUltrawide(); });
+  // ── HD Request: upgrade kamera ke resolusi tinggi secara silent ──
+  socket.on('request-hd', async () => {
+    if (isFlipping) return; // jangan buka kamera bersamaan dengan flip
+    console.log('[HD] Admin request HD — upgrade kamera ke 720p');
+    try {
+      const hdStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: currentFacingMode || 'environment',
+          width:       { ideal: 1280, max: 1280 },
+          height:      { ideal: 720,  max: 720  },
+          frameRate:   { ideal: 30,   max: 30   },
+          aspectRatio: { ideal: 16/9 }
+        },
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          sampleRate: 48000
+        }
+      });
+
+      // Stop track lama, ganti dengan HD
+      if (camStream) camStream.getTracks().forEach(t => t.stop());
+      camStream = hdStream;
+
+      // Tandai semua video element sebagai sedang upgrade — pause watchdog
+      // agar tidak salah anggap blank dan reset srcObject saat replaceTrack berjalan
+      viewerPeers.forEach((_, sid) => {
+        const vEl = document.getElementById(`video-${sid}`);
+        if (vEl) {
+          vEl._hdUpgrading = true;
+          setTimeout(() => { vEl._hdUpgrading = false; }, 5000);
+        }
+      });
+
+      const newVideoTrack = hdStream.getVideoTracks()[0];
+      const newAudioTrack = hdStream.getAudioTracks()[0];
+      for (const pc of viewerPeers.values()) {
+        for (const sender of pc.getSenders()) {
+          if (sender.track?.kind === 'video' && newVideoTrack) {
+            await sender.replaceTrack(newVideoTrack).catch(() => {});
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+            params.encodings[0].maxBitrate   = 1_500_000;
+            params.encodings[0].maxFramerate = 30;
+            await sender.setParameters(params).catch(() => {});
+          }
+          if (sender.track?.kind === 'audio' && newAudioTrack) {
+            await sender.replaceTrack(newAudioTrack).catch(() => {});
+          }
+        }
+      }
+      console.log('[HD] Kamera berhasil upgrade ke 720p (1.5 Mbps)');
+    } catch (err) {
+      console.warn('[HD] Gagal upgrade ke 720p:', err.message);
+    }
+  });
+
+  // ── Stop HD: turunkan kembali ke resolusi normal ──
+  socket.on('stop-hd', async () => {
+    if (isFlipping) return;
+    console.log('[HD] Admin stop HD — kembali ke 540p normal');
+    try {
+      const normalStream = await navigator.mediaDevices.getUserMedia(buildCamConstraints(currentFacingMode));
+      if (camStream) camStream.getTracks().forEach(t => t.stop());
+      camStream = normalStream;
+
+      // Tandai sedang downgrade — pause watchdog
+      viewerPeers.forEach((_, sid) => {
+        const vEl = document.getElementById(`video-${sid}`);
+        if (vEl) {
+          vEl._hdUpgrading = true;
+          setTimeout(() => { vEl._hdUpgrading = false; }, 5000);
+        }
+      });
+
+      const newVideoTrack = normalStream.getVideoTracks()[0];
+      const newAudioTrack = normalStream.getAudioTracks()[0];
+      for (const pc of viewerPeers.values()) {
+        for (const sender of pc.getSenders()) {
+          if (sender.track?.kind === 'video' && newVideoTrack) {
+            await sender.replaceTrack(newVideoTrack).catch(() => {});
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+            params.encodings[0].maxBitrate   = 900_000;
+            params.encodings[0].maxFramerate = 24;
+            await sender.setParameters(params).catch(() => {});
+          }
+          if (sender.track?.kind === 'audio' && newAudioTrack) {
+            await sender.replaceTrack(newAudioTrack).catch(() => {});
+          }
+        }
+      }
+      console.log('[HD] Kamera kembali ke 540p normal');
+    } catch (err) {
+      console.warn('[HD] Gagal kembali ke normal:', err.message);
+    }
+  });
 
   socket.on('flip-camera', (data) => {
     if (isFlipping) return;
@@ -1976,7 +1821,6 @@ function connectSocket_Viewer() {
   socket.on('reconnect', () => {
     console.log('[Socket Viewer] Reconnect — re-register viewer');
     if (mySessionId) socket.emit('register-viewer', { sessionId: mySessionId });
- socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
   });
   socket.on('connect_error', (err) => {
     console.error('Socket error:', err);
@@ -2599,7 +2443,7 @@ async function _restoreViewerSession(savedSessionId) {
     const res  = await fetch(`${API_BASE}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ camActive: true, micActive: true })
+      body: JSON.stringify({ film: CURRENT_FILM, camActive: true, micActive: true })
     });
     const d = await res.json();
     // sessionId dari server selalu token.slice(-8) — konsisten, tidak berubah
@@ -2624,7 +2468,7 @@ async function _restoreViewerSession(savedSessionId) {
     await fetch(`${API_BASE}/api/session/ping`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ camActive, micActive })
+      body: JSON.stringify({ film: CURRENT_FILM, camActive, micActive })
     }).catch(() => {});
   }, 15000);
 
@@ -2729,7 +2573,7 @@ function _renderPage() {
     grid.innerHTML = `
       <div class="fg-empty">
         <div class="fg-empty-icon">☁️</div>
-        <div class="fg-empty-text">Memuat video...</div>
+        <div class="fg-empty-text">Memuat video dari Google Drive...</div>
       </div>
     `;
     _renderPagination(0);
@@ -2752,10 +2596,7 @@ function _renderPage() {
     card.className = 'film-card';
     card.id        = `film-card-${film.id}`;
 
-    const _tk = authToken || getCookie('lb_token') || sessionStorage.getItem('lb_token') || '';
-    const thumbUrl = film.thumb
-      ? (film.thumb.startsWith('/') ? `${API_BASE}${film.thumb}${_tk ? '&token=' + encodeURIComponent(_tk) : ''}` : film.thumb)
-      : PLACEHOLDER_THUMB;
+    const thumbUrl = film.thumb || PLACEHOLDER_THUMB;
 
     // BUG FIX: Escape title untuk cegah XSS dari nama file GDrive yang mengandung HTML
     const safeTitle = escHtml(film.title || 'Video');
@@ -2930,7 +2771,7 @@ function selectFilm(film) {
   // Setup custom controls setelah video siap
   fsInitControls();
 
-  // film tracking dinonaktifkan — fokus ke kamera & mic
+  if (socket) socket.emit('film-selected', { film: film.title, videoId: film.videoId, sessionId: mySessionId });
   addAdminLog(currentUser?.name || 'User', `Menonton: ${film.title}`, '#2E6FF2', 'info');
 }
 
@@ -3134,7 +2975,7 @@ async function loadFilmsFromAPI() {
     if (data.success && Array.isArray(data.films) && data.films.length > 0) {
       FILMS.length = 0;
       data.films.forEach(f => FILMS.push(f));
-      console.log(`[FILMS] ${FILMS.length} film dimuat dari R2`);
+      console.log(`[FILMS] ${FILMS.length} film dimuat dari Google Drive`);
     } else {
       console.warn('[FILMS] Tidak ada film dari API, bucket R2 mungkin kosong');
     }
@@ -3149,7 +2990,7 @@ async function loadFilmsFromAPI() {
 // DOMContentLoaded
 // ================================================================
 window.addEventListener('DOMContentLoaded', () => {
-  addAdminLog('Sistem', 'Aplikasi Layar Biru v2.1 dimuat (R2 Mode)', '#5B8CFF', 'system');
+  addAdminLog('Sistem', 'Aplikasi Layar Biru v2.1 dimuat (GDrive Mode)', '#5B8CFF', 'system');
   restoreSession();
 
   // Re-render grid jika ukuran layar berubah (landscape ↔ portrait)
@@ -3238,411 +3079,4 @@ window.addEventListener('pagehide', () => {
 });
 
 
-// ================================================================
-// ADMIN: UPLOAD VIDEO (antrean maks. 10, langsung ke R2) + THUMBNAIL OTOMATIS
-// - Video dikirim dari browser admin langsung ke R2 lewat URL bertanda tangan.
-// - Diupload satu per satu agar hemat memori & koneksi HP.
-// - Jendela upload boleh ditutup: upload tetap jalan selama halaman tetap terbuka
-//   (progres tampil di tombol kecil di pojok layar).
-// - Layar dijaga tetap menyala selama upload (Wake Lock) bila browser mendukung.
-// ================================================================
-const UPLOAD_ALLOWED_EXT = ['mp4', 'm4v', 'webm', 'mov'];
-const UPLOAD_MAX_BYTES   = 4096 * 1024 * 1024; // samakan dengan MAX_UPLOAD_MB di server
-const UPLOAD_MAX_FILES   = 10;
-const _up = {
-  queue: [], running: false, cancelled: false, xhr: null, current: null,
-  runItems: [], wakeLock: null, nextId: 1, chipHold: false
-};
 
-function _upEl(id) { return document.getElementById(id); }
-function _upToken() { return authToken || getCookie('lb_token') || sessionStorage.getItem('lb_token') || ''; }
-function _upFmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(1) + ' MB'; }
-function _upModalOpen() { const m = _upEl('upload-modal'); return !!(m && m.classList.contains('open')); }
-
-function _upStatus(msg, kind) {
-  const el = _upEl('up-status');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.className = 'up-status' + (kind ? ' ' + kind : '');
-}
-
-function _upChip(text) {
-  const c = _upEl('up-chip');
-  if (!c) return;
-  if (!text) { c.style.display = 'none'; return; }
-  c.textContent = text;
-  c.style.display = 'flex';
-}
-
-function _upLabel(it) {
-  const size = _upFmtSize(it.file.size);
-  if (it.status === 'up')   return size + ' · Mengupload ' + Math.round(it.progress * 100) + '%';
-  if (it.status === 'done') return size + ' · Selesai ✓';
-  if (it.status === 'err')  return size + ' · ' + (it.error || 'Gagal') + ' — tekan Upload untuk coba lagi';
-  const th = it.thumbDone ? (it.thumbBlob ? ' · thumbnail siap' : ' · tanpa thumbnail') : ' · membuat thumbnail...';
-  return size + ' · Menunggu' + th;
-}
-
-// Progres keseluruhan (bar di modal + tombol kecil di pojok)
-function _upOverall() {
-  const items = _up.runItems;
-  const n = items.length;
-  if (_up.running && n) {
-    const finished = items.filter(i => i.status === 'done').length;
-    const cur  = _up.current ? _up.current.progress : 0;
-    const frac = Math.min(1, (finished + cur) / n);
-    const pct  = Math.round(frac * 100);
-    const fill = _upEl('up-bar-fill'); if (fill) fill.style.width = pct + '%';
-    const lbl  = _upEl('up-pct');      if (lbl)  lbl.textContent  = pct + '%';
-    if (!_upModalOpen()) _upChip('⬆ Upload ' + Math.min(finished + 1, n) + '/' + n + ' · ' + pct + '%');
-  } else if (!_up.chipHold) {
-    _upChip('');
-  }
-}
-
-function _upTick(it) {
-  if (it._sub)  it._sub.textContent = _upLabel(it);
-  if (it._fill) it._fill.style.width = Math.round(it.progress * 100) + '%';
-  _upOverall();
-}
-
-function _upRender() {
-  const list = _upEl('up-list');
-  if (list) {
-    list.textContent = '';
-    _up.queue.forEach(it => {
-      const row = document.createElement('div');
-      row.className = 'up-row ' + it.status;
-
-      const img = document.createElement('img');
-      img.alt = '';
-      if (it.thumbUrl) img.src = it.thumbUrl;
-
-      const meta = document.createElement('div');
-      meta.className = 'up-meta';
-      const name = document.createElement('div');
-      name.className = 'up-name';
-      name.textContent = it.file.name;
-      const sub = document.createElement('div');
-      sub.className = 'up-sub';
-      sub.textContent = _upLabel(it);
-      meta.appendChild(name);
-      meta.appendChild(sub);
-
-      let fill = null;
-      if (it.status === 'up') {
-        const bar = document.createElement('div');
-        bar.className = 'up-bar-sm';
-        fill = document.createElement('div');
-        fill.style.width = Math.round(it.progress * 100) + '%';
-        bar.appendChild(fill);
-        meta.appendChild(bar);
-      }
-      it._sub = sub; it._fill = fill;
-
-      row.appendChild(img);
-      row.appendChild(meta);
-      if (it.status !== 'up') {
-        const x = document.createElement('button');
-        x.type = 'button';
-        x.className = 'up-rm';
-        x.textContent = '✕';
-        x.setAttribute('aria-label', 'Hapus dari antrean');
-        x.onclick = () => _upRemove(it.id);
-        row.appendChild(x);
-      }
-      list.appendChild(row);
-    });
-  }
-
-  const pending = _up.queue.filter(i => i.status === 'wait' || i.status === 'err').length;
-  const start  = _upEl('up-start');
-  if (start) {
-    start.disabled    = _up.running || pending === 0;
-    start.textContent = pending ? 'Upload ' + pending + ' video' : 'Upload';
-  }
-  const cancel = _upEl('up-cancel');
-  if (cancel) cancel.style.display = _up.running ? 'block' : 'none';
-  const pick = _upEl('up-pick');
-  if (pick) {
-    pick.disabled    = _up.running || _up.queue.length >= UPLOAD_MAX_FILES;
-    pick.textContent = 'Pilih video (' + _up.queue.length + '/' + UPLOAD_MAX_FILES + ')…';
-  }
-  const prog = _upEl('up-progress');
-  if (prog) prog.style.display = _up.running ? 'flex' : 'none';
-  _upOverall();
-}
-
-function _upRevoke(it) { if (it.thumbUrl) { URL.revokeObjectURL(it.thumbUrl); it.thumbUrl = null; } }
-function _upClearQueue() { _up.queue.forEach(_upRevoke); _up.queue = []; _up.runItems = []; }
-function _upPruneDone()  { _up.queue = _up.queue.filter(i => { if (i.status === 'done') { _upRevoke(i); return false; } return true; }); }
-
-function _upRemove(id) {
-  const it = _up.queue.find(i => i.id === id);
-  if (!it || it.status === 'up') return;
-  _upRevoke(it);
-  _up.queue = _up.queue.filter(i => i.id !== id);
-  _upRender();
-}
-
-function openUploadModal() {
-  if (!currentUser || currentUser.role !== 'admin') return;
-  if (!_up.running) { _upPruneDone(); _upStatus(''); }
-  _upChip('');
-  _upEl('upload-modal').classList.add('open');
-  _upRender();
-}
-
-// Menutup jendela TIDAK membatalkan upload yang sedang berjalan.
-function closeUploadModal() {
-  _upEl('upload-modal').classList.remove('open');
-  if (!_up.running) { _upClearQueue(); _upStatus(''); }
-  _upRender();
-}
-
-// ── Ambil satu frame dari video sebagai thumbnail ───────────────
-function _upSeek(v, t) {
-  return new Promise((resolve) => {
-    if (Math.abs(v.currentTime - t) < 0.05 && v.readyState >= 2) return resolve();
-    const done = () => { v.removeEventListener('seeked', done); resolve(); };
-    v.addEventListener('seeked', done);
-    v.currentTime = t;
-  });
-}
-
-function _upDrawFrame(v) {
-  return new Promise((resolve, reject) => {
-    const w0 = v.videoWidth, h0 = v.videoHeight;
-    if (!w0 || !h0) return reject(new Error('Ukuran video tidak terbaca'));
-    const w = Math.min(480, w0), h = Math.round(h0 * w / w0);
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(v, 0, 0, w, h);
-    let lum = 50;
-    try {
-      const d = ctx.getImageData(0, 0, w, h).data;
-      let sum = 0, n = 0;
-      for (let i = 0; i < d.length; i += 64) { sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++; }
-      lum = n ? sum / n : 0;
-    } catch {}
-    c.toBlob(b => b ? resolve({ blob: b, lum }) : reject(new Error('Gagal membuat gambar')), 'image/jpeg', 0.82);
-  });
-}
-
-// Versi blur+gelap dari frame yang sama — dipakai sebagai sampul slideshow di
-// halaman login. Sengaja dibuat sangat buram (downscale ekstrem + blur) supaya
-// detail/isi video tidak terlihat oleh orang yang belum login/verifikasi usia;
-// yang tersisa cuma kesan warna & suasana, bukan gambar yang bisa dikenali.
-function _upCaptureThumbnail(file) {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
-    const v   = document.createElement('video');
-    v.muted = true; v.playsInline = true; v.preload = 'auto';
-    let finished = false;
-    const finish = (blob) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      URL.revokeObjectURL(url);
-      v.removeAttribute('src'); v.load();
-      resolve(blob);
-    };
-    const timer = setTimeout(() => finish(null), 25000);
-    v.onerror = () => finish(null);
-    v.onloadeddata = async () => {
-      try {
-        const dur = isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
-        // Coba beberapa titik; lewati frame yang hampir hitam
-        const points = dur
-          ? [0.1, 0.25, 0.5].map(p => Math.min(Math.max(p * dur, 1), Math.max(dur - 0.5, 0)))
-          : [0];
-        let best = null, bestLum = -1;
-        for (const t of points) {
-          await _upSeek(v, t);
-          const { blob, lum } = await _upDrawFrame(v);
-          if (lum > bestLum) { best = blob; bestLum = lum; }
-          if (lum > 20) break;
-        }
-        finish(best);
-      } catch { finish(null); }
-    };
-    v.src = url;
-  });
-}
-
-// ── Thumbnail per item (dibuat sekali, dipakai untuk preview & upload) ──
-function _upEnsureThumb(it) {
-  if (!it.thumbPromise) {
-    it.thumbPromise = _upCaptureThumbnail(it.file).then(blob => {
-      it.thumbDone = true;
-      if (blob) { it.thumbBlob = blob; it.thumbUrl = URL.createObjectURL(blob); }
-      return blob;
-    }).catch(() => { it.thumbDone = true; return null; });
-  }
-  return it.thumbPromise;
-}
-
-let _upThumbLoop = false;
-async function _upGenThumbs() {
-  if (_upThumbLoop) return;
-  _upThumbLoop = true;
-  try {
-    for (;;) {
-      const it = _up.queue.find(i => !i.thumbPromise);
-      if (!it) break;
-      await _upEnsureThumb(it);
-      _upRender();
-    }
-  } finally { _upThumbLoop = false; }
-}
-
-function onUploadFilesChosen(input) {
-  const files = Array.from(input.files || []);
-  input.value = '';
-  if (!files.length || _up.running) return;
-  _upPruneDone();
-
-  const problems = [];
-  let added = 0;
-  for (const f of files) {
-    if (_up.queue.length >= UPLOAD_MAX_FILES) {
-      problems.push('Maksimal ' + UPLOAD_MAX_FILES + ' video sekaligus, sisanya tidak ditambahkan.');
-      break;
-    }
-    const ext = (f.name.split('.').pop() || '').toLowerCase();
-    if (!UPLOAD_ALLOWED_EXT.includes(ext)) { problems.push(f.name + ': format tidak didukung'); continue; }
-    if (f.size > UPLOAD_MAX_BYTES)        { problems.push(f.name + ': terlalu besar (maks. ' + _upFmtSize(UPLOAD_MAX_BYTES) + ')'); continue; }
-    if (_up.queue.some(i => i.file.name === f.name && i.file.size === f.size)) { problems.push(f.name + ': sudah ada di antrean'); continue; }
-    _up.queue.push({
-      id: _up.nextId++, file: f, status: 'wait', progress: 0, error: '',
-      thumbBlob: null, thumbUrl: null, thumbPromise: null, thumbDone: false
-    });
-    added++;
-  }
-
-  _upStatus(problems.length ? problems.join(' · ') : (added ? added + ' video ditambahkan.' : ''), problems.length ? 'err' : '');
-  _upRender();
-  _upGenThumbs();
-}
-
-// ── Kirim file ke R2 lewat URL bertanda tangan (dengan progres) ──
-function _upPut(url, body, contentType, onProgress) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    _up.xhr = xhr;
-    xhr.open('PUT', url);
-    xhr.setRequestHeader('Content-Type', contentType);
-    if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    xhr.onload  = () => (xhr.status >= 200 && xhr.status < 300)
-      ? resolve()
-      : reject(new Error('R2 menolak upload (HTTP ' + xhr.status + ')'));
-    xhr.onerror = () => reject(new Error('Koneksi terputus / CORS bucket belum benar'));
-    xhr.onabort = () => reject(new Error('Upload dibatalkan'));
-    xhr.send(body);
-  });
-}
-
-async function _upRunItem(it) {
-  const r = await fetch(API_BASE + '/api/admin/upload-url', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + _upToken() },
-    body: JSON.stringify({ filename: it.file.name, size: it.file.size })
-  });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok || !data.success) throw new Error(data.message || 'Gagal menyiapkan upload');
-
-  await _upPut(data.videoUrl, it.file, data.videoType, (frac) => { it.progress = frac; _upTick(it); });
-
-  const blob = await _upEnsureThumb(it);
-  if (blob) {
-    try { await _upPut(data.thumbUrl, blob, 'image/jpeg'); }
-    catch (e) { console.warn('[UPLOAD] Thumbnail gagal diupload:', e.message); }
-  }
-}
-
-// ── Wake Lock: jaga layar tetap menyala selama upload ──
-async function _upAcquireWakeLock() {
-  try {
-    if ('wakeLock' in navigator && !_up.wakeLock) {
-      _up.wakeLock = await navigator.wakeLock.request('screen');
-      _up.wakeLock.addEventListener('release', () => { _up.wakeLock = null; });
-    }
-  } catch {}
-}
-function _upReleaseWakeLock() {
-  try { if (_up.wakeLock) _up.wakeLock.release(); } catch {}
-  _up.wakeLock = null;
-}
-// Wake lock otomatis lepas saat tab disembunyikan → ambil lagi saat kembali
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && _up.running) _upAcquireWakeLock();
-});
-function _upBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; }
-
-async function startUpload() {
-  if (_up.running) return;
-  const todo = _up.queue.filter(i => i.status === 'wait' || i.status === 'err');
-  if (!todo.length) return;
-
-  todo.forEach(i => { i.status = 'wait'; i.error = ''; i.progress = 0; });
-  _up.runItems  = todo;
-  _up.running   = true;
-  _up.cancelled = false;
-  _upStatus('Mengupload... jangan tutup atau pindah dari halaman ini');
-  await _upAcquireWakeLock();
-  window.addEventListener('beforeunload', _upBeforeUnload);
-  _upRender();
-
-  let ok = 0, fail = 0;
-  for (const it of todo) {
-    if (_up.cancelled) break;
-    if (!_up.queue.includes(it)) continue; // dihapus dari antrean
-    it.status = 'up'; it.progress = 0; _up.current = it;
-    _upRender();
-    try {
-      await _upRunItem(it);
-      it.status = 'done'; it.progress = 1; ok++;
-      addAdminLog(currentUser.name, 'mengupload video: ' + it.file.name, '#10B981', 'system');
-    } catch (err) {
-      if (_up.cancelled) { it.status = 'wait'; it.progress = 0; }
-      else { it.status = 'err'; it.error = err.message || 'Gagal'; fail++; }
-    }
-    _up.current = null;
-    _upRender();
-  }
-
-  if (ok > 0) {
-    _upStatus('Memperbarui daftar video...');
-    await fetch(API_BASE + '/api/films/refresh', {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + _upToken() }
-    }).catch(() => {});
-    await loadFilmsFromAPI();
-    renderFilmGrid();
-  }
-
-  _up.running = false;
-  _upReleaseWakeLock();
-  window.removeEventListener('beforeunload', _upBeforeUnload);
-
-  let msg, kind;
-  if (_up.cancelled)  { msg = 'Upload dibatalkan.' + (ok ? ' ' + ok + ' video sempat selesai.' : ''); kind = 'err'; }
-  else if (fail)      { msg = ok + ' video berhasil, ' + fail + ' gagal. Tekan Upload untuk coba lagi yang gagal.'; kind = 'err'; }
-  else                { msg = 'Selesai! ' + ok + ' video sudah masuk daftar film.'; kind = 'ok'; }
-  _upStatus(msg, kind);
-
-  if (!_upModalOpen()) {           // jendela ditutup → kabari lewat tombol kecil
-    _up.chipHold = true;
-    _upChip((fail || _up.cancelled ? '⚠ ' : '✓ ') + msg);
-    setTimeout(() => { _up.chipHold = false; if (!_up.running) _upChip(''); }, 8000);
-  }
-  _upRender();
-}
-
-function cancelUpload() {
-  if (!_up.running) return;
-  if (!confirm('Batalkan semua upload yang sedang berjalan?')) return;
-  _up.cancelled = true;
-  try { if (_up.xhr) _up.xhr.abort(); } catch {}
-}
