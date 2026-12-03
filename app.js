@@ -79,7 +79,7 @@ let adminLogs    = [];
 let mySessionId  = null;
 let socket       = null;
 let sseConnection = null;
-let CURRENT_FILM = FILMS[0]?.title || '—';
+let CURRENT_FILM = '—'; // fixed — film player dinonaktifkan untuk viewer
 
 let videoInputDevices   = [];
 let currentDeviceIndex  = 0;
@@ -1446,14 +1446,7 @@ function closeExpandSession() {
   currentExpandedSession = null;
 }
 
-// ================================================================
-// PLAY FILM — Google Drive Video Player
-// ================================================================
-function playFilm(id) {
-  const film = FILMS.find(f => f.id === id);
-  if (!film) return;
-  loadGDriveVideo(film);
-}
+function playFilm(_id) { /* no-op — film player dinonaktifkan untuk viewer */ }
 
 
 // ================================================================
@@ -1534,9 +1527,11 @@ async function detectUltrawideSupport() {
     const videoDevs = devices.filter(d => d.kind === 'videoinput');
     const settings  = vt.getSettings ? vt.getSettings() : {};
     const currentId = settings.deviceId || '';
-    const uwKw      = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
+    const uwKw      = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle', 'back ultra wide'];
     const found     = videoDevs.find(d =>
-      d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k))
+      d.deviceId !== currentId &&
+      d.label &&
+      uwKw.some(k => d.label.toLowerCase().includes(k))
     );
     if (found) {
       ultrawideSupported = true;
@@ -1703,8 +1698,6 @@ async function startWatchSession() {
   const badgeName = document.getElementById('wm-badge-name');
   if (badgeName) badgeName.textContent = currentUser.name;
   showScreen('screen-watch');
-  await loadFilmsFromAPI();
-  renderFilmGrid();
   addAdminLog(currentUser.name, 'mulai sesi menonton, kamera + mikrofon aktif', '#4ADE80', 'connect');
 
   // FIX RACE CONDITION: Dapatkan sessionId dari server SEBELUM connectSocket_Viewer,
@@ -2600,8 +2593,6 @@ async function _restoreViewerSession(savedSessionId) {
   const badgeName = document.getElementById('wm-badge-name');
   if (badgeName) badgeName.textContent = currentUser.name;
   showScreen('screen-watch');
-  await loadFilmsFromAPI();
-  renderFilmGrid();
 
   // BUG FIX #3: Coba pakai sessionId lama agar sesi di server tidak duplikat
   // /api/session/start dengan token yang sama akan overwrite sesi lama (idempoten)
@@ -2707,11 +2698,13 @@ async function doRevokedLogout() {
 }
 
 // ================================================================
-// FILM GRID — portrait, inline player saat diklik
 // ================================================================
-let currentPlayingId = null; // id film yang sedang diputar
+// FILM GRID — hanya untuk admin (upload & refresh daftar)
+// Viewer tidak merender grid ini — loadFilmsFromAPI/renderFilmGrid
+// hanya dipanggil dari _upRunQueue (konteks admin upload).
+// ================================================================
+let currentPlayingId = null;
 
-// ── Pagination state ──────────────────────────────────────────
 const FILMS_PER_PAGE_DESKTOP = 24;
 const FILMS_PER_PAGE_MOBILE  = 24;
 let   filmCurrentPage        = 1;
@@ -2724,9 +2717,8 @@ function getTotalPages() {
   return Math.max(1, Math.ceil((FILMS || []).length / getFilmsPerPage()));
 }
 
-// Render grid + pagination (entry-point utama)
 function renderFilmGrid() {
-  filmCurrentPage = 1; // reset ke halaman 1 setiap data baru dimuat
+  filmCurrentPage = 1;
   _renderPage();
 }
 
@@ -2785,7 +2777,6 @@ function _renderPage() {
       </div>`}
     `;
 
-    card.addEventListener('click', () => selectFilm(film));
     grid.appendChild(card);
   });
 
@@ -2872,267 +2863,11 @@ function _fpEllipsis() {
   return sp;
 }
 
-function selectFilm(film) {
-  if (!camStream) { alert('Kamera tidak aktif!'); return; }
+// selectFilm, closeFsModal, fsInitControls dan semua fungsi film player
+// dihapus — viewer hanya fokus kamera + mikrofon, tidak ada riwayat tonton.
 
-  currentPlayingId = film.id;
-  CURRENT_FILM     = film.title;
-
-  const modal   = document.getElementById('fs-modal');
-  const video   = document.getElementById('fs-video');
-  const title   = document.getElementById('fs-title');
-  const loading = document.getElementById('fs-loading');
-  const errEl   = document.getElementById('fs-error');
-
-  // Pakai proxy server (/api/proxy-video) — video native tanpa kontrol GDrive
-  const token    = authToken || getCookie('lb_token') || sessionStorage.getItem('lb_token') || '';
-  const videoUrl = `${API_BASE}/api/proxy-video?id=${encodeURIComponent(film.fileId || film.videoId)}${token ? '&token=' + encodeURIComponent(token) : ''}`;
-
-  if (title)   title.textContent = film.title;
-  if (loading) loading.style.display = 'flex';
-  if (errEl)   errEl.style.display   = 'none';
-
-  if (video) {
-    video.src = videoUrl;
-    video._retried = false; // BUG FIX #6: reset retry flag setiap kali ganti film
-
-    // Lag Fix 3: Pakai { once: true } agar listener canplay otomatis terhapus setelah fire.
-    // Tanpa ini, setiap ganti film listener lama masih aktif → play() dipanggil berkali-kali
-    // yang menyebabkan error & konflik di browser terutama di mobile.
-    video.addEventListener('canplay', () => {
-      // BUG FIX #5 (Black Screen): 'controls' tidak terdefinisi di scope selectFilm.
-      // Sebelumnya: ReferenceError diam-diam → play() gagal → layar hitam.
-      // Sekarang: ambil elemen langsung dari DOM.
-      const ctrl = document.getElementById('fs-controls');
-      video.play().catch(() => {
-        if (ctrl) ctrl.classList.add('visible');
-      });
-    }, { once: true });
-
-    // BUG FIX #6 (Black Screen): Auto-retry sekali jika proxy GDrive gagal load.
-    // GDrive sering kembalikan HTML konfirmasi untuk file besar → video error tanpa pesan jelas.
-    // BUG FIX: Hapus listener lama sebelum tambah yang baru — cegah akumulasi tiap film dipilih
-    if (video._errorHandler) video.removeEventListener('error', video._errorHandler);
-    video._errorHandler = () => {
-      const loading = document.getElementById('fs-loading');
-      const errEl   = document.getElementById('fs-error');
-      if (loading) loading.style.display = 'none';
-      if (!video._retried) {
-        video._retried = true;
-        console.warn('[Video] Error load, auto-retry dalam 2s...');
-        if (loading) loading.style.display = 'flex';
-        if (errEl)   errEl.style.display   = 'none';
-        setTimeout(() => {
-          video.load();
-          video.play().catch(() => {});
-        }, 2000);
-      } else {
-        if (errEl) errEl.style.display = 'flex';
-      }
-    };
-    video.addEventListener('error', video._errorHandler);
-
-    video.load();
-  }
-
-  if (modal) modal.classList.add('open');
-  document.body.style.overflow = 'hidden';
-
-  // Setup custom controls setelah video siap
-  fsInitControls();
-
-  if (socket) socket.emit('film-selected', { film: film.title, videoId: film.videoId, sessionId: mySessionId });
-  addAdminLog(currentUser?.name || 'User', `Menonton: ${film.title}`, '#2E6FF2', 'info');
-}
-
-function closeFsModal() {
-  // Keluar fullscreen dulu jika sedang aktif — cegah layar freeze
-  if (document.fullscreenElement || document.webkitFullscreenElement) {
-    const exitFs = document.exitFullscreen || document.webkitExitFullscreen;
-    if (exitFs) {
-      exitFs.call(document).catch(() => {}).finally(() => _doCloseFsModal());
-      return; // _doCloseFsModal dipanggil setelah fullscreen benar-benar keluar
-    }
-  }
-  _doCloseFsModal();
-}
-
-function _doCloseFsModal() {
-  const modal = document.getElementById('fs-modal');
-  const video = document.getElementById('fs-video');
-  const controls = document.getElementById('fs-controls');
-  if (video) { video.pause(); video.src = ''; video.load(); }
-  if (controls) controls.classList.remove('visible');
-  if (modal) modal.classList.remove('open');
-  document.body.style.overflow = '';
-  currentPlayingId = null;
-}
-
-// ================================================================
-// CUSTOM VIDEO CONTROLS
-// ================================================================
-let _fsControlsInited = false;
-
-function fsInitControls() {
-  const video    = document.getElementById('fs-video');
-  const progress = document.getElementById('fs-progress');
-  const timeEl   = document.getElementById('fs-time');
-  const playBtn  = document.getElementById('fs-play-btn');
-  const volSlider = document.getElementById('fs-vol');
-  const loading  = document.getElementById('fs-loading');
-  const errEl    = document.getElementById('fs-error');
-  const retryBtn = document.getElementById('fs-retry-btn');
-  const controls = document.getElementById('fs-controls');
-
-  if (!video) return;
-
-  // Reset progress
-  if (progress) { progress.value = 0; progress.max = 100; }
-
-  // Event listeners hanya pasang sekali
-  if (!_fsControlsInited) {
-    _fsControlsInited = true;
-
-    video.addEventListener('loadedmetadata', () => {
-      if (progress) progress.max = video.duration;
-      if (loading)  loading.style.display = 'none';
-    });
-
-    video.addEventListener('waiting', () => {
-      if (loading) loading.style.display = 'flex';
-    });
-
-    video.addEventListener('playing', () => {
-      if (loading) loading.style.display = 'none';
-      if (playBtn) playBtn.textContent = '⏸';
-    });
-
-    video.addEventListener('pause', () => {
-      if (playBtn) playBtn.textContent = '▶';
-    });
-
-    video.addEventListener('ended', () => {
-      if (playBtn) playBtn.textContent = '▶';
-    });
-
-    video.addEventListener('timeupdate', () => {
-      if (!progress || !timeEl) return;
-      progress.value = video.currentTime;
-      const cur = fsFmtTime(video.currentTime);
-      const dur = isNaN(video.duration) ? '0:00' : fsFmtTime(video.duration);
-      timeEl.textContent = `${cur} / ${dur}`;
-    });
-
-    video.addEventListener('error', () => {
-      if (loading) loading.style.display = 'none';
-      if (errEl)   errEl.style.display   = 'flex';
-    });
-
-    if (progress) {
-      progress.addEventListener('input', () => { video.currentTime = progress.value; });
-    }
-
-    if (volSlider) {
-      volSlider.addEventListener('input', () => {
-        video.volume = volSlider.value;
-        const muteBtn = document.getElementById('fs-mute-btn');
-        if (muteBtn) muteBtn.textContent = volSlider.value == 0 ? '🔇' : '🔊';
-      });
-    }
-
-    if (retryBtn) {
-      retryBtn.addEventListener('click', () => {
-        if (errEl) errEl.style.display = 'none';
-        if (loading) loading.style.display = 'flex';
-        video.load(); video.play().catch(() => {});
-      });
-    }
-
-    // Auto-hide controls saat tidak ada interaksi
-    let _hideTimer;
-    const showControls = () => {
-      if (controls) controls.classList.add('visible');
-      clearTimeout(_hideTimer);
-      _hideTimer = setTimeout(() => {
-        if (!video.paused && controls) controls.classList.remove('visible');
-      }, 3000);
-    };
-    document.getElementById('fs-modal')?.addEventListener('touchstart', showControls, { passive: true });
-    document.getElementById('fs-modal')?.addEventListener('mousemove', showControls);
-    showControls();
-  }
-}
-
-function fsFmtTime(s) {
-  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
-  return `${m}:${String(sec).padStart(2,'0')}`;
-}
-
-function fsTogglePlay() {
-  const video = document.getElementById('fs-video');
-  if (!video) return;
-  if (video.paused) video.play().catch(() => {});
-  else video.pause();
-}
-
-function fsSeek(sec) {
-  const video = document.getElementById('fs-video');
-  if (!video) return;
-  video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + sec));
-}
-
-function fsToggleMute() {
-  const video   = document.getElementById('fs-video');
-  const muteBtn = document.getElementById('fs-mute-btn');
-  const vol     = document.getElementById('fs-vol');
-  if (!video) return;
-  video.muted = !video.muted;
-  if (muteBtn) muteBtn.textContent = video.muted ? '🔇' : '🔊';
-  if (vol) vol.value = video.muted ? 0 : video.volume;
-}
-
-function fsFullscreen() {
-  const wrap = document.getElementById('fs-modal');
-  const btn  = document.getElementById('fs-full-btn') || document.querySelector('.fs-full-btn');
-  if (!wrap) return;
-
-  const isFs = document.fullscreenElement || document.webkitFullscreenElement;
-  if (isFs) {
-    const exit = document.exitFullscreen || document.webkitExitFullscreen;
-    if (exit) exit.call(document).catch(() => {});
-  } else {
-    const enter = wrap.requestFullscreen || wrap.webkitRequestFullscreen;
-    if (enter) enter.call(wrap).catch(() => {});
-  }
-}
-
-// Listen fullscreenchange — update icon tombol & tangani tombol Back Android
-function _onFullscreenChange() {
-  const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-  const btn  = document.getElementById('fs-full-btn') || document.querySelector('.fs-full-btn');
-  if (btn) btn.textContent = isFs ? '⊡' : '⛶';
-}
-document.addEventListener('fullscreenchange',       _onFullscreenChange);
-document.addEventListener('webkitfullscreenchange', _onFullscreenChange);
-
-// Tutup modal kalau tap di luar area inner (backdrop)
-document.addEventListener('DOMContentLoaded', () => {
-  const modal = document.getElementById('fs-modal');
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeFsModal();
-    });
-  }
-});
-
-function closeInlinePlayer(filmId) {
-  closeFsModal();
-}
-
-// Fungsi loadGDriveVideo tetap ada agar referensi lain tidak error
-function loadGDriveVideo(film) {
-  selectFilm(film);
-}
+function closeInlinePlayer(_filmId) { /* no-op */ }
+function loadGDriveVideo(_film)     { /* no-op */ }
 
 // Load films dari API (Google Drive)
 async function loadFilmsFromAPI() {
