@@ -251,12 +251,44 @@ async function doLogin(name, password) {
 // ================================================================
 function enterAdminDashboard() {
   showScreen('screen-admin');
-  toggleAdminMenu(false);
   document.getElementById('admin-username').textContent = `Masuk sebagai: ${currentUser.name} (${currentUser.role})`;
   addAdminLog(currentUser.name, 'membuka dashboard admin', '#A855F7', 'login');
   connectSSE();
   connectSocket_Admin();
 }
+
+function toggleAdminSidebar() {
+  const admin = document.getElementById('screen-admin');
+  if (!admin) return;
+
+  const isOpen = admin.classList.toggle('sidebar-open');
+  const button = admin.querySelector('.ac-menu-toggle');
+  if (button) {
+    button.setAttribute('aria-expanded', String(isOpen));
+    button.setAttribute('aria-label', isOpen ? 'Tutup menu' : 'Buka menu');
+    button.querySelector('span').textContent = isOpen ? '✕' : '☰';
+  }
+}
+
+function closeAdminSidebar() {
+  const admin = document.getElementById('screen-admin');
+  if (!admin) return;
+  admin.classList.remove('sidebar-open');
+  const button = admin.querySelector('.ac-menu-toggle');
+  if (button) {
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', 'Buka menu');
+    button.querySelector('span').textContent = '☰';
+  }
+}
+
+// Tutup drawer setelah memilih menu atau menekan Escape.
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape') closeAdminSidebar();
+});
+document.addEventListener('click', event => {
+  if (event.target.closest('#screen-admin .as-nav-item')) closeAdminSidebar();
+});
 
 function adminLogout() {
   if (!confirm('Yakin ingin logout?')) return;
@@ -273,36 +305,6 @@ function adminLogout() {
   resetLogin();
   showScreen('screen-login');
 }
-
-// ================================================================
-// ADMIN MENU MOBILE (drawer)
-// ================================================================
-function toggleAdminMenu(force) {
-  const sidebar  = document.getElementById('admin-sidebar');
-  const backdrop = document.getElementById('admin-nav-backdrop');
-  if (!sidebar) return;
-  const open = typeof force === 'boolean' ? force : !sidebar.classList.contains('open');
-  sidebar.classList.toggle('open', open);
-  if (backdrop) backdrop.classList.toggle('show', open);
-  const btn = document.querySelector('.ac-menu-btn');
-  if (btn) {
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.setAttribute('aria-label', open ? 'Tutup menu admin' : 'Buka menu admin');
-  }
-}
-
-// Tutup drawer saat salah satu item menu dipilih
-document.addEventListener('click', (e) => {
-  if (e.target.closest('.admin-sidebar .as-nav-item')) toggleAdminMenu(false);
-});
-// Tutup dengan tombol Escape
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') toggleAdminMenu(false);
-});
-// Kalau layar dibesarkan ke desktop, pastikan state drawer direset
-window.addEventListener('resize', () => {
-  if (window.innerWidth > 700) toggleAdminMenu(false);
-});
 
 // ================================================================
 // ADMIN TAB SWITCHING
