@@ -1193,13 +1193,33 @@ html, body {
 /* Logout di header — hanya tampil di mobile (sidebar disembunyikan) */
 .ac-logout-mobile { display: none; }
 
-/* ── Area konten: header di atas, grid kiri, log kanan ───────── */
+/* Hamburger menu admin — hanya tampil di mobile */
+.ac-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 1px solid var(--border2);
+  border-radius: 9px;
+  background: var(--bg3);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.ac-menu-btn:hover { background: var(--bg4); border-color: var(--accent); }
+.ac-menu-btn:active { transform: scale(0.94); }
+
+/* Backdrop menu admin mobile */
+.admin-nav-backdrop { display: none; }
+
+/* ── Area konten: menampung tab panel admin ─────────────────── */
 .admin-content {
   flex: 1;
   min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  grid-template-rows: auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -1555,7 +1575,8 @@ html, body {
 
 /* ── Layar < 1100px: log pindah ke bawah, seluruh konten scroll ─ */
 @media (max-width: 1100px) {
-  .admin-content { display: flex; flex-direction: column; overflow-y: auto; }
+  .admin-content,
+  #tab-monitor.active { display: flex; flex-direction: column; overflow-y: auto; }
   .ac-header { flex: none; }
   .sessions-grid { overflow: visible; flex: none; }
   /* Log mengisi sisa tinggi layar (tidak menyisakan ruang kosong di bawah);
@@ -2009,50 +2030,43 @@ html, body {
     padding: 3px 10px;
   }
 
-  /* Admin screen — sidebar penuh disembunyikan, navigasi jadi navbar atas */
-  #screen-admin { flex-direction: column; }
+  /* Admin screen — sidebar jadi drawer yang muncul saat tombol hamburger diklik */
+  .ac-menu-btn { display: flex; }
 
   .admin-sidebar {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    width: 100%;
-    min-width: 0;
-    flex-shrink: 0;
-    gap: 8px;
-    padding: 0 10px;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-
-  /* Brand & blok user/logout disembunyikan — logout sudah ada di header */
-  .as-brand,
-  .as-bottom { display: none; }
-
-  .as-nav {
-    flex: 1;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    overflow-x: auto;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 960;
+    width: 250px;
+    min-width: 250px;
+    padding: 20px 12px;
+    padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
   }
-  .as-nav::-webkit-scrollbar { display: none; }
+  .admin-sidebar.open { transform: translateX(0); }
 
-  .as-nav-item {
-    width: auto;
-    flex-shrink: 0;
-    padding: 8px 12px;
-    white-space: nowrap;
-    font-size: 0.8rem;
+  .admin-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
   }
+  .admin-nav-backdrop.show { opacity: 1; visibility: visible; }
 
-  .admin-content { width: 100%; flex: 1; min-height: 0; }
+  .admin-content { width: 100%; }
   .ac-header { padding: 12px; }
-  .ac-title { flex: 1; }
+  .ac-title { flex: 1; min-width: 0; }
   .ac-logout-mobile {
     display: flex;
     width: auto;
@@ -2270,6 +2284,17 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
    ================================================================ */
 .admin-tab-panel { display: none; flex-direction: column; height: 100%; overflow: hidden; }
 .admin-tab-panel.active { display: flex; }
+#tab-monitor.active {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.ac-vid-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
 /* ================================================================
    ADMIN — KELOLA VIDEO GRID
@@ -2387,110 +2412,4 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
     padding: 12px;
     gap: 10px;
   }
-}
-
-
-/* ================================================================
-   ADMIN MOBILE SIDEBAR — drawer dengan tombol hamburger
-   Menggantikan navbar horizontal pada layar kecil.
-   ================================================================ */
-.ac-menu-toggle,
-.admin-sidebar-backdrop { display: none; }
-
-@media (max-width: 700px) {
-  #screen-admin {
-    position: fixed;
-    inset: 0;
-    flex-direction: row;
-    overflow: hidden;
-  }
-
-  #screen-admin .admin-sidebar {
-    position: fixed;
-    z-index: 10002;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(280px, 84vw);
-    min-width: 0;
-    height: 100%;
-    padding: calc(20px + env(safe-area-inset-top, 0px)) 14px calc(18px + env(safe-area-inset-bottom, 0px));
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 22px;
-    overflow-y: auto;
-    border-right: 1px solid var(--border);
-    border-bottom: 0;
-    box-shadow: 12px 0 36px rgba(0,0,0,.28);
-    transform: translateX(-105%);
-    visibility: hidden;
-    transition: transform .25s ease, visibility .25s ease;
-  }
-
-  #screen-admin .as-brand,
-  #screen-admin .as-bottom { display: flex; }
-  #screen-admin .as-bottom { margin-top: auto; }
-  #screen-admin .as-nav {
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    align-items: stretch;
-    overflow: visible;
-  }
-  #screen-admin .as-nav-item {
-    width: 100%;
-    flex-shrink: 0;
-    padding: 11px 10px;
-    white-space: normal;
-  }
-
-  #screen-admin.sidebar-open .admin-sidebar {
-    transform: translateX(0);
-    visibility: visible;
-  }
-  #screen-admin .admin-sidebar-backdrop {
-    display: block;
-    position: fixed;
-    z-index: 10001;
-    inset: 0;
-    background: rgba(0,0,0,.58);
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity .25s ease, visibility .25s ease;
-  }
-  #screen-admin.sidebar-open .admin-sidebar-backdrop {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  #screen-admin .admin-content {
-    width: 100%;
-    min-width: 0;
-    min-height: 0;
-    flex: 1;
-  }
-  #screen-admin .ac-header { padding: 12px; }
-  #screen-admin .ac-menu-toggle {
-    display: inline-flex;
-    flex: 0 0 38px;
-    width: 38px;
-    height: 38px;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid var(--border2);
-    border-radius: 9px;
-    background: var(--bg2);
-    color: var(--text);
-    font-size: 20px;
-    line-height: 1;
-    cursor: pointer;
-  }
-  #screen-admin .ac-title { flex: 1; min-width: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #screen-admin .admin-sidebar,
-  #screen-admin .admin-sidebar-backdrop { transition: none; }
 }
