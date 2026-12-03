@@ -256,7 +256,6 @@ function enterAdminDashboard() {
   addAdminLog(currentUser.name, 'membuka dashboard admin', '#A855F7', 'login');
   connectSSE();
   connectSocket_Admin();
-  loadFilmsFromAPI().then(renderAdminFilmGrid);
 }
 
 function adminLogout() {
@@ -313,13 +312,9 @@ function switchAdminTab(tab) {
   document.querySelectorAll('.as-nav-item').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + tab).classList.add('active');
   document.getElementById('tab-btn-' + tab).classList.add('active');
-  if (tab === 'videos') {
-    if (!FILMS || FILMS.length === 0) {
-      loadFilmsFromAPI().then(renderAdminFilmGrid);
-    } else {
-      renderAdminFilmGrid();
-    }
-  }
+  if (tab === 'videos') renderAdminFilmGrid();
+  // Tutup sidebar mobile setelah pilih menu
+  toggleAdminMenu(false);
 }
 
 function renderAdminFilmGrid() {
@@ -330,7 +325,6 @@ function renderAdminFilmGrid() {
   if (!FILMS || FILMS.length === 0) {
     if (empty) empty.style.display = 'flex';
     if (count) count.textContent = '0 video';
-    // hapus card lama
     grid.querySelectorAll('.afg-card').forEach(c => c.remove());
     return;
   }
@@ -348,10 +342,43 @@ function renderAdminFilmGrid() {
       <div class="afg-info">
         <div class="afg-title" title="${escHtml(film.title)}">${escHtml(film.title)}</div>
         <div class="afg-meta">${escHtml(film.mimeType || 'video')} · ${escHtml(film.duration || '—')}</div>
+        <button class="afg-del-btn" type="button" onclick="deleteAdminFilm(${JSON.stringify(film.fileId)}, ${JSON.stringify(film.title)}, this)">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          Hapus
+        </button>
       </div>
     `;
     grid.appendChild(card);
   });
+}
+
+async function deleteAdminFilm(fileId, title, btnEl) {
+  if (!confirm(`Hapus video "${title}"?\n\nTindakan ini tidak bisa dibatalkan.`)) return;
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Menghapus...'; }
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/delete-video`, {
+      method: 'DELETE',
+      headers: {
+        'Authorization': `Bearer ${authToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ key: fileId })
+    });
+    const data = await res.json();
+    if (data.success) {
+      // Hapus dari array lokal dan re-render
+      const idx = FILMS.findIndex(f => f.fileId === fileId);
+      if (idx !== -1) FILMS.splice(idx, 1);
+      renderAdminFilmGrid();
+      addAdminLog('Admin', 'menghapus video: ' + title, '#EF4444', 'system');
+    } else {
+      alert('Gagal hapus: ' + (data.message || 'Error tidak diketahui'));
+      if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg> Hapus'; }
+    }
+  } catch (err) {
+    alert('Gagal hapus: ' + err.message);
+    if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg> Hapus'; }
+  }
 }
 
 async function adminRefreshFilms() {
@@ -3743,7 +3770,6 @@ async function startUpload() {
     }).catch(() => {});
     await loadFilmsFromAPI();
     renderFilmGrid();
-    renderAdminFilmGrid();
   }
 
   _up.running = false;
