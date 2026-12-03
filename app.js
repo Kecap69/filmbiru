@@ -279,14 +279,18 @@ function adminLogout() {
 function switchAdminTab(tab) {
   document.querySelectorAll('.admin-tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.as-nav-item').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.amt-btn').forEach(b => b.classList.remove('active'));
+  // bottom nav — hanya tab items (bukan logout)
+  ['monitor', 'videos'].forEach(t => {
+    const btn = document.getElementById('amt-btn-' + t);
+    if (btn) btn.classList.remove('active');
+  });
 
   document.getElementById('tab-' + tab).classList.add('active');
 
   const sideBtn   = document.getElementById('tab-btn-' + tab);
-  const mobileBtn = document.getElementById('amt-btn-' + tab);
+  const bottomBtn = document.getElementById('amt-btn-' + tab);
   if (sideBtn)   sideBtn.classList.add('active');
-  if (mobileBtn) mobileBtn.classList.add('active');
+  if (bottomBtn) bottomBtn.classList.add('active');
 
   if (tab === 'videos') renderAdminFilmGrid();
 }

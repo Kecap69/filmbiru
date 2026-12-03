@@ -259,17 +259,21 @@
   <!-- Konten admin -->
   <div class="admin-content">
 
-    <!-- ── MOBILE TAB BAR (hanya tampil < 900px) ──────────────── -->
-    <div class="admin-mobile-tabs">
-      <button class="amt-btn active" id="amt-btn-monitor" onclick="switchAdminTab('monitor')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
-        Monitor
+    <!-- ── BOTTOM NAVBAR MOBILE (hanya tampil ≤ 900px) ─────────── -->
+    <nav class="admin-bottom-nav" aria-label="Navigasi admin">
+      <button class="abn-item active" id="amt-btn-monitor" onclick="switchAdminTab('monitor')">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
+        <span>Monitor</span>
       </button>
-      <button class="amt-btn" id="amt-btn-videos" onclick="switchAdminTab('videos')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-        Kelola Video
+      <button class="abn-item" id="amt-btn-videos" onclick="switchAdminTab('videos')">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+        <span>Kelola Video</span>
       </button>
-    </div>
+      <button class="abn-item abn-logout" onclick="adminLogout()">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        <span>Logout</span>
+      </button>
+    </nav>
 
     <!-- ── TAB: MONITOR ─────────────────────────────────────────── -->
     <div class="admin-tab-panel active" id="tab-monitor">
@@ -284,7 +288,6 @@
           <div class="ac-conn"><div class="sse-dot" id="sse-dot"></div><span id="sse-status-text">Menghubungkan...</span></div>
           <span class="ac-time" id="admin-stat-time">—</span>
         </div>
-        <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
       </header>
 
       <div class="sessions-grid" id="admin-session-grid">
@@ -320,7 +323,6 @@
             <span>Refresh</span>
           </button>
         </div>
-        <button class="as-logout ac-logout-mobile" onclick="adminLogout()"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:5px;margin-bottom:1px"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>Logout</button>
       </header>
 
       <div class="admin-film-grid" id="admin-film-grid">

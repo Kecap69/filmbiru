@@ -2342,11 +2342,25 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   font-family: 'JetBrains Mono', monospace;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 900px) {
   .admin-film-grid {
     grid-template-columns: repeat(2, 1fr);
     padding: 12px;
     gap: 10px;
+  }
+  .afg-thumb-wrap {
+    aspect-ratio: 2 / 3;   /* portrait — lebih tinggi, tidak gepeng */
+  }
+  .afg-info {
+    padding: 8px 10px;
+  }
+  .afg-title {
+    font-size: 0.75rem;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 }
 
@@ -2394,39 +2408,64 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 }
 
 /* ================================================================
-   ADMIN MOBILE TAB BAR
+   ADMIN BOTTOM NAVBAR — mobile only
    ================================================================ */
-.admin-mobile-tabs {
+.admin-bottom-nav {
   display: none;
-  flex-shrink: 0;
-  flex-direction: row;
-  background: var(--bg2);
-  border-bottom: 1px solid var(--border);
-  padding: 0 8px;
-  gap: 4px;
-}
-@media (max-width: 900px) {
-  .admin-mobile-tabs { display: flex; }
 }
 
-.amt-btn {
+@media (max-width: 900px) {
+  .admin-bottom-nav {
+    display: flex;
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 200;
+    background: var(--bg2);
+    border-top: 1px solid var(--border2);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  /* push panel content above bottom nav */
+  .admin-tab-panel.active {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.abn-item {
+  flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 7px;
-  padding: 11px 14px;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 4px;
   background: none;
   border: none;
-  border-bottom: 2px solid transparent;
   color: var(--muted);
   font-family: 'Inter', sans-serif;
-  font-size: 0.82rem;
+  font-size: 0.65rem;
   font-weight: 500;
   cursor: pointer;
-  transition: color 0.15s, border-color 0.15s;
-  white-space: nowrap;
+  transition: color 0.15s;
+  letter-spacing: 0.01em;
 }
-.amt-btn:hover { color: var(--text); }
-.amt-btn.active {
+.abn-item svg {
+  transition: stroke 0.15s, transform 0.15s;
+}
+.abn-item:hover { color: var(--text); }
+.abn-item:hover svg { transform: translateY(-1px); }
+
+.abn-item.active {
   color: var(--accent);
-  border-bottom-color: var(--accent);
 }
+.abn-item.active svg {
+  stroke: var(--accent);
+}
+
+.abn-logout { color: var(--muted); }
+.abn-logout:hover { color: #EF4444; }
+.abn-logout:hover svg { stroke: #EF4444; transform: translateY(-1px); }
