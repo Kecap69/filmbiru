@@ -2225,3 +2225,127 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
+
+/* ================================================================
+   ADMIN TAB SYSTEM
+   ================================================================ */
+.admin-tab-panel { display: none; flex-direction: column; height: 100%; overflow: hidden; }
+.admin-tab-panel.active { display: flex; }
+
+/* ================================================================
+   ADMIN — KELOLA VIDEO GRID
+   ================================================================ */
+.ac-vid-count {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--bg4);
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  padding: 2px 10px;
+  align-self: center;
+  margin-left: 10px;
+}
+
+.ac-refresh-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--bg4);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: 'Inter', sans-serif;
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ac-refresh-btn:hover { background: var(--bg3); border-color: var(--accent); }
+.ac-refresh-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.admin-film-grid {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+  align-content: start;
+}
+
+.afg-empty {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 60px 20px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.afg-empty .es-icon { font-size: 2.5rem; }
+
+.afg-card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.afg-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+
+.afg-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--bg4);
+  overflow: hidden;
+}
+.afg-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.afg-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.6rem;
+  color: var(--muted2);
+  background: var(--bg4);
+}
+
+.afg-info {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.afg-title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.afg-meta {
+  font-size: 0.68rem;
+  color: var(--muted);
+  font-family: 'JetBrains Mono', monospace;
+}
+
+@media (max-width: 600px) {
+  .admin-film-grid {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 12px;
+    gap: 10px;
+  }
+}

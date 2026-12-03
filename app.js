@@ -274,6 +274,66 @@ function adminLogout() {
 }
 
 // ================================================================
+// ADMIN TAB SWITCHING
+// ================================================================
+function switchAdminTab(tab) {
+  document.querySelectorAll('.admin-tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.as-nav-item').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + tab).classList.add('active');
+  document.getElementById('tab-btn-' + tab).classList.add('active');
+  if (tab === 'videos') renderAdminFilmGrid();
+}
+
+function renderAdminFilmGrid() {
+  const grid  = document.getElementById('admin-film-grid');
+  const empty = document.getElementById('afg-empty');
+  const count = document.getElementById('ac-vid-count');
+  if (!grid) return;
+  if (!FILMS || FILMS.length === 0) {
+    if (empty) empty.style.display = 'flex';
+    if (count) count.textContent = '0 video';
+    // hapus card lama
+    grid.querySelectorAll('.afg-card').forEach(c => c.remove());
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+  if (count) count.textContent = FILMS.length + ' video';
+  grid.querySelectorAll('.afg-card').forEach(c => c.remove());
+  FILMS.forEach(film => {
+    const card = document.createElement('div');
+    card.className = 'afg-card';
+    const thumb = film.thumb
+      ? `<img src="${film.thumb}?token=${encodeURIComponent(authToken)}" alt="" class="afg-thumb" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/><div class="afg-thumb-fallback" style="display:none">▶</div>`
+      : `<div class="afg-thumb-fallback">▶</div>`;
+    card.innerHTML = `
+      <div class="afg-thumb-wrap">${thumb}</div>
+      <div class="afg-info">
+        <div class="afg-title" title="${escHtml(film.title)}">${escHtml(film.title)}</div>
+        <div class="afg-meta">${escHtml(film.mimeType || 'video')} · ${escHtml(film.duration || '—')}</div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+async function adminRefreshFilms() {
+  const btn = document.querySelector('.ac-refresh-btn');
+  if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; }
+  try {
+    await fetch(`${API_BASE}/api/films/refresh`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${authToken}` }
+    });
+    await loadFilmsFromAPI();
+    renderAdminFilmGrid();
+  } catch(e) {
+    console.warn('[ADMIN] Refresh gagal:', e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.style.opacity = ''; }
+  }
+}
+
+// ================================================================
 // SSE
 // ================================================================
 function connectSSE() {
