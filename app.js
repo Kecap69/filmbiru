@@ -484,7 +484,11 @@ function _ensureAdminCard(sessionId, user) {
       <div class="sc-controls">
         <button class="sc-btn sc-icon-btn view-btn" onclick="expandSession('${sessionId}')" title="Perbesar video">⛶</button>
         <button class="sc-btn sc-icon-btn" id="refresh-btn-${sessionId}" onclick="refreshVideo('${sessionId}')" title="Muat ulang video jika blank">🔄</button>
-        <button class="sc-btn sc-icon-btn uw-card-btn" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Mendeteksi dukungan kamera 0,5x..." disabled>0.5x</button>
+        <button class="sc-uw-toggle" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Mendeteksi dukungan kamera 0,5x..." disabled>
+          <span class="uwt-off">📷</span>
+          <div class="uwt-track"><div class="uwt-thumb"></div></div>
+          <span class="uwt-on">0.5×</span>
+        </button>
         <button class="sc-btn sc-icon-btn kick-btn" onclick="kickSession('${sessionId}', '${escJS(user.name || 'Pengguna')}')" title="Kick pengguna">⚡</button>
       </div>
     `;
@@ -814,6 +818,7 @@ function connectSocket_Admin() {
       btn.title = supported
         ? 'Beralih ke kamera 0,5x (ultra wide)'
         : 'Perangkat ini tidak punya kamera 0,5x';
+      if (!supported) btn.classList.remove('uw-active');
     }
   });
 
@@ -1105,12 +1110,18 @@ function toggleUltrawideRequest(sessionId) {
   if (isActive) {
     socket.emit('stop-ultrawide', { sessionId });
     ultrawideSessions.delete(sessionId);
-    if (btn) btn.classList.remove('uw-active');
+    if (btn) {
+      btn.classList.remove('uw-active');
+      btn.title = 'Beralih ke kamera 0,5x (ultra wide)';
+    }
     addAdminLog('Admin', `Kamera 0,5x dimatikan untuk sesi ${sessionId}`, '#F2B94B', 'info');
   } else {
     socket.emit('request-ultrawide', { sessionId });
     ultrawideSessions.add(sessionId);
-    if (btn) btn.classList.add('uw-active');
+    if (btn) {
+      btn.classList.add('uw-active');
+      btn.title = 'Kembali ke kamera normal';
+    }
     addAdminLog('Admin', `Kamera 0,5x diaktifkan untuk sesi ${sessionId}`, '#4ADE80', 'info');
   }
 }
@@ -1472,29 +1483,68 @@ async function detectUltrawideSupport() {
     const vt = camStream?.getVideoTracks()[0];
     if (!vt) return;
 
+    // ── Jalur 1: capabilities API ─────────────────────────────────
+    // Bekerja di Chrome Android; iOS Safari sering kembalikan objek kosong.
     const caps = vt.getCapabilities ? vt.getCapabilities() : {};
     if (caps.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min <= 0.8) {
       const settings = vt.getSettings ? vt.getSettings() : {};
       ultrawideSupported = true;
       ultrawideMode      = 'zoom';
       ultrawideZoomRange = { min: caps.zoom.min, max: caps.zoom.max, normal: settings.zoom || 1 };
-      console.log(`[UW] Dukungan 0,5x via zoom (min=${caps.zoom.min})`);
+      console.log(`[UW] Jalur 1 — capabilities zoom OK (min=${caps.zoom.min})`);
       return;
     }
 
+    // ── Jalur 2: zoom probe ───────────────────────────────────────
+    // Langsung coba applyConstraints zoom: 0.5, lalu baca balik getSettings().zoom.
+    // Ini cara paling reliable di iPhone Safari 15.4+ (iOS switch lensa ultra wide
+    // secara internal saat zoom < 1). getCapabilities() sering bohong di iOS,
+    // tapi applyConstraints + getSettings tidak.
+    try {
+      const before     = vt.getSettings ? vt.getSettings() : {};
+      const normalZoom = typeof before.zoom === 'number' ? before.zoom : 1;
+
+      await vt.applyConstraints({ advanced: [{ zoom: 0.5 }] });
+      const after     = vt.getSettings ? vt.getSettings() : {};
+      const zoomAfter = typeof after.zoom === 'number' ? after.zoom : normalZoom;
+
+      // Reset ke normal sebelum commit — viewer tidak merasakan efek deteksi
+      await vt.applyConstraints({ advanced: [{ zoom: normalZoom }] }).catch(() => {});
+
+      if (Math.abs(zoomAfter - 0.5) < 0.2) {
+        // Zoom benar-benar bergerak ke sekitar 0.5 → hardware dukung lensa ultra wide
+        ultrawideSupported = true;
+        ultrawideMode      = 'zoom';
+        ultrawideZoomRange = {
+          min:    0.5,
+          max:    caps.zoom?.max || normalZoom * 8,
+          normal: normalZoom
+        };
+        console.log(`[UW] Jalur 2 — zoom probe OK (${normalZoom} → ${zoomAfter})`);
+        return;
+      }
+      console.log(`[UW] Jalur 2 — zoom probe: tidak berubah cukup (${normalZoom} → ${zoomAfter})`);
+    } catch (eProbe) {
+      console.log('[UW] Jalur 2 — zoom probe gagal:', eProbe.message);
+    }
+
+    // ── Jalur 3: enumerateDevices ─────────────────────────────────
+    // Beberapa Android expose lensa ultra wide sebagai videoinput terpisah.
     const devices   = await navigator.mediaDevices.enumerateDevices();
     const videoDevs = devices.filter(d => d.kind === 'videoinput');
     const settings  = vt.getSettings ? vt.getSettings() : {};
     const currentId = settings.deviceId || '';
-    const uwKw = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
-    const found = videoDevs.find(d => d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k)));
+    const uwKw      = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
+    const found     = videoDevs.find(d =>
+      d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k))
+    );
     if (found) {
       ultrawideSupported = true;
       ultrawideMode      = 'device';
       ultrawideDeviceId  = found.deviceId;
-      console.log('[UW] Dukungan 0,5x via kamera terpisah:', found.label || found.deviceId);
+      console.log('[UW] Jalur 3 — kamera terpisah:', found.label || found.deviceId);
     } else {
-      console.log('[UW] Perangkat ini tidak terdeteksi punya kamera 0,5x');
+      console.log('[UW] Tidak ada dukungan ultra wide terdeteksi di perangkat ini');
     }
   } catch (e) {
     console.warn('[UW] Deteksi 0,5x gagal:', e.message);
