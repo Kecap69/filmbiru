@@ -1720,7 +1720,8 @@ async function deactivateUltrawide() {
     if (ultrawideMode === 'zoom') {
       const vt = camStream?.getVideoTracks()[0];
       if (!vt) throw new Error('Kamera tidak aktif');
-      await vt.applyConstraints({ advanced: [{ zoom: ultrawideZoomRange.normal || 1 }] });
+      const normalZoom = ultrawideZoomRange?.normal || 1;
+      await vt.applyConstraints({ advanced: [{ zoom: normalZoom }] });
     } else if (ultrawideMode === 'device') {
       const normalStream = await navigator.mediaDevices.getUserMedia(buildCamConstraints(currentFacingMode));
       await _uwReplaceTrackEverywhere(normalStream);

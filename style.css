@@ -2270,7 +2270,7 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   overflow-y: auto;
   padding: 20px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(2, 1fr);
   gap: 14px;
   align-content: start;
 }
@@ -2301,7 +2301,7 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 .afg-thumb-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 1 / 1;
   background: var(--bg4);
   overflow: hidden;
 }
@@ -2348,9 +2348,6 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
     padding: 12px;
     gap: 10px;
   }
-  .afg-thumb-wrap {
-    aspect-ratio: 2 / 3;   /* portrait — lebih tinggi, tidak gepeng */
-  }
   .afg-info {
     padding: 8px 10px;
   }
@@ -2383,14 +2380,13 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   border-radius: 7px;
   color: #fff;
   cursor: pointer;
-  opacity: 0;
+  opacity: 1;
   transition: opacity 0.15s, background 0.15s;
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
   padding: 0;
   z-index: 2;
 }
-.afg-card:hover .afg-del-btn { opacity: 1; }
 .afg-del-btn:hover { background: rgba(239,68,68,0.85); border-color: rgba(239,68,68,0.5); }
 .afg-del-btn:disabled { opacity: 0.4 !important; cursor: not-allowed; }
 
