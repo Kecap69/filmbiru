@@ -251,7 +251,6 @@ async function doLogin(name, password) {
 // ================================================================
 function enterAdminDashboard() {
   showScreen('screen-admin');
-  toggleAdminMenu(false);
   document.getElementById('admin-username').textContent = `Masuk sebagai: ${currentUser.name} (${currentUser.role})`;
   addAdminLog(currentUser.name, 'membuka dashboard admin', '#A855F7', 'login');
   connectSSE();
@@ -275,36 +274,6 @@ function adminLogout() {
 }
 
 // ================================================================
-// ADMIN MENU MOBILE (drawer)
-// ================================================================
-function toggleAdminMenu(force) {
-  const sidebar  = document.getElementById('admin-sidebar');
-  const backdrop = document.getElementById('admin-nav-backdrop');
-  if (!sidebar) return;
-  const open = typeof force === 'boolean' ? force : !sidebar.classList.contains('open');
-  sidebar.classList.toggle('open', open);
-  if (backdrop) backdrop.classList.toggle('show', open);
-  const btn = document.querySelector('.ac-menu-btn');
-  if (btn) {
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.setAttribute('aria-label', open ? 'Tutup menu admin' : 'Buka menu admin');
-  }
-}
-
-// Tutup drawer saat salah satu item menu dipilih
-document.addEventListener('click', (e) => {
-  if (e.target.closest('.admin-sidebar .as-nav-item')) toggleAdminMenu(false);
-});
-// Tutup dengan tombol Escape
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') toggleAdminMenu(false);
-});
-// Kalau layar dibesarkan ke desktop, pastikan state drawer direset
-window.addEventListener('resize', () => {
-  if (window.innerWidth > 700) toggleAdminMenu(false);
-});
-
-// ================================================================
 // ADMIN TAB SWITCHING
 // ================================================================
 function switchAdminTab(tab) {
@@ -313,8 +282,6 @@ function switchAdminTab(tab) {
   document.getElementById('tab-' + tab).classList.add('active');
   document.getElementById('tab-btn-' + tab).classList.add('active');
   if (tab === 'videos') renderAdminFilmGrid();
-  // Tutup sidebar mobile setelah pilih menu
-  toggleAdminMenu(false);
 }
 
 function renderAdminFilmGrid() {
@@ -322,30 +289,41 @@ function renderAdminFilmGrid() {
   const empty = document.getElementById('afg-empty');
   const count = document.getElementById('ac-vid-count');
   if (!grid) return;
+
+  grid.querySelectorAll('.afg-card').forEach(c => c.remove());
+
   if (!FILMS || FILMS.length === 0) {
     if (empty) empty.style.display = 'flex';
     if (count) count.textContent = '0 video';
-    grid.querySelectorAll('.afg-card').forEach(c => c.remove());
     return;
   }
   if (empty) empty.style.display = 'none';
   if (count) count.textContent = FILMS.length + ' video';
-  grid.querySelectorAll('.afg-card').forEach(c => c.remove());
+
   FILMS.forEach(film => {
     const card = document.createElement('div');
     card.className = 'afg-card';
-    const thumb = film.thumb
-      ? `<img src="${film.thumb}?token=${encodeURIComponent(authToken)}" alt="" class="afg-thumb" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/><div class="afg-thumb-fallback" style="display:none">▶</div>`
-      : `<div class="afg-thumb-fallback">▶</div>`;
+    const thumbSrc = film.thumb
+      ? `${film.thumb}&token=${encodeURIComponent(authToken)}`
+      : null;
+    const thumbHtml = thumbSrc
+      ? `<img src="${thumbSrc}" alt="" class="afg-thumb" loading="lazy"
+             onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/>
+         <div class="afg-thumb-fallback" style="display:none">🎬</div>`
+      : `<div class="afg-thumb-fallback">🎬</div>`;
+
     card.innerHTML = `
-      <div class="afg-thumb-wrap">${thumb}</div>
+      <div class="afg-thumb-wrap">
+        ${thumbHtml}
+        <button class="afg-del-btn" title="Hapus video" onclick="deleteAdminFilm(${JSON.stringify(film.fileId)}, ${JSON.stringify(film.title)}, this)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
+          </svg>
+        </button>
+      </div>
       <div class="afg-info">
         <div class="afg-title" title="${escHtml(film.title)}">${escHtml(film.title)}</div>
-        <div class="afg-meta">${escHtml(film.mimeType || 'video')} · ${escHtml(film.duration || '—')}</div>
-        <button class="afg-del-btn" type="button" onclick="deleteAdminFilm(${JSON.stringify(film.fileId)}, ${JSON.stringify(film.title)}, this)">
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
-          Hapus
-        </button>
+        <div class="afg-meta">${escHtml(film.mimeType || 'video')}</div>
       </div>
     `;
     grid.appendChild(card);
@@ -353,31 +331,32 @@ function renderAdminFilmGrid() {
 }
 
 async function deleteAdminFilm(fileId, title, btnEl) {
-  if (!confirm(`Hapus video "${title}"?\n\nTindakan ini tidak bisa dibatalkan.`)) return;
-  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Menghapus...'; }
+  if (!confirm(`Hapus video ini dari Cloudflare R2?\n\n"${title}"\n\nThumbnail terkait juga akan ikut dihapus.`)) return;
+
+  btnEl.disabled = true;
+  btnEl.style.opacity = '0.4';
+
   try {
-    const res = await fetch(`${API_BASE}/api/admin/delete-video`, {
-      method: 'DELETE',
+    const res  = await fetch(`${API_BASE}/api/admin/film`, {
+      method:  'DELETE',
       headers: {
-        'Authorization': `Bearer ${authToken}`,
-        'Content-Type': 'application/json'
+        'Content-Type':  'application/json',
+        'Authorization': `Bearer ${authToken}`
       },
       body: JSON.stringify({ key: fileId })
     });
     const data = await res.json();
-    if (data.success) {
-      // Hapus dari array lokal dan re-render
-      const idx = FILMS.findIndex(f => f.fileId === fileId);
-      if (idx !== -1) FILMS.splice(idx, 1);
-      renderAdminFilmGrid();
-      addAdminLog('Admin', 'menghapus video: ' + title, '#EF4444', 'system');
-    } else {
-      alert('Gagal hapus: ' + (data.message || 'Error tidak diketahui'));
-      if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg> Hapus'; }
-    }
+    if (!res.ok || !data.success) throw new Error(data.message || 'Gagal hapus');
+
+    // Hapus dari array FILMS lokal
+    const idx = FILMS.findIndex(f => f.fileId === fileId);
+    if (idx !== -1) FILMS.splice(idx, 1);
+    renderAdminFilmGrid();
+    renderFilmGrid(); // sinkron viewer grid juga
   } catch (err) {
-    alert('Gagal hapus: ' + err.message);
-    if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg> Hapus'; }
+    alert('Gagal menghapus: ' + err.message);
+    btnEl.disabled = false;
+    btnEl.style.opacity = '';
   }
 }
 

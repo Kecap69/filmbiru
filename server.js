@@ -52,7 +52,7 @@ const ADMIN_USER = {
 // ===========================
 // CLOUDFLARE R2 CONFIG
 // ===========================
-const { S3Client, ListObjectsV2Command, GetObjectCommand, PutObjectCommand, HeadObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, ListObjectsV2Command, GetObjectCommand, PutObjectCommand, HeadObjectCommand, DeleteObjectCommand, DeleteObjectsCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 
 for (const k of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) {
@@ -553,7 +553,11 @@ io.on('connection', (socket) => {
       // yang sudah connected, cukup sync card UI saja agar stream tidak hitam
       socket.emit('viewer-list', { viewers, isReconnect });
 
-
+      if (isReconnect) {
+        addServerLog('Admin', 'terhubung kembali ke dashboard streaming', '#4ADE80', 'connect');
+      } else {
+        addServerLog('Admin', 'terhubung ke dashboard streaming', '#4ADE80', 'connect');
+      }
       console.log(`[SIO] Admin ${isReconnect ? 'reconnect' : 'baru'}: ${user.name} (gap=${now - adminLastDisconnectAt}ms)`);
     });
 
@@ -1115,48 +1119,64 @@ app.post('/api/admin/upload-url', async (req, res) => {
 });
 
 // ================================================================
-// ADMIN DELETE VIDEO — hapus video (dan thumbnail-nya) dari R2
-// DELETE /api/admin/delete-video  { key: "path/to/video.mp4" }
+// ADMIN DELETE FILM — hapus video + thumbnail dari R2
+// DELETE /api/admin/film  { key }
 // ================================================================
-app.delete('/api/admin/delete-video', async (req, res) => {
+app.delete('/api/admin/film', async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
+  const { key } = req.body || {};
+  if (!key || typeof key !== 'string' || !key.trim()) {
+    return res.status(400).json({ success: false, message: 'Key file wajib diisi.' });
+  }
+
+  // Validasi: hanya boleh hapus file video di dalam bucket (prefix guard)
+  if (R2_PREFIX && !key.startsWith(R2_PREFIX)) {
+    return res.status(403).json({ success: false, message: 'Key di luar prefix yang diizinkan.' });
+  }
+  if (!VIDEO_EXT_REGEX.test(key)) {
+    return res.status(400).json({ success: false, message: 'Key bukan file video yang valid.' });
+  }
+
+  // Cari thumbnail terkait (ganti ekstensi video → jpg/jpeg/png/webp)
+  const base      = key.replace(/\.[^/.]+$/, '');
+  const thumbExts = ['jpg', 'jpeg', 'png', 'webp'];
+  let thumbKey    = null;
+  for (const ext of thumbExts) {
+    const candidate = `${base}.${ext}`;
+    if (await r2KeyExists(candidate)) { thumbKey = candidate; break; }
+    // coba juga tanpa prefix kalau base sudah include prefix
+    const candidateAlt = `${R2_PREFIX}${base.replace(R2_PREFIX, '')}.${ext}`;
+    if (candidateAlt !== candidate && await r2KeyExists(candidateAlt)) {
+      thumbKey = candidateAlt; break;
+    }
+  }
+
+  const toDelete = [{ Key: key }];
+  if (thumbKey) toDelete.push({ Key: thumbKey });
+
   try {
-    const { key } = req.body || {};
-    if (typeof key !== 'string' || !key.trim()) {
-      return res.status(400).json({ success: false, message: 'Parameter key wajib diisi' });
+    if (toDelete.length === 1) {
+      await r2.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+    } else {
+      await r2.send(new DeleteObjectsCommand({
+        Bucket: R2_BUCKET,
+        Delete: { Objects: toDelete, Quiet: false }
+      }));
     }
 
-    // Keamanan: hanya video di dalam prefix yang diizinkan
-    if (!VIDEO_EXT_REGEX.test(key) || (R2_PREFIX && !key.startsWith(R2_PREFIX))) {
-      return res.status(403).json({ success: false, message: 'File tidak diizinkan' });
-    }
-
-    const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
-
-    // Hapus video utama
-    await r2.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
-    console.log(`[DELETE] Admin menghapus video: ${key}`);
-
-    // Hapus thumbnail jika ada (tidak wajib berhasil)
-    const thumbBase = key.replace(/\.[^/.]+$/, '');
-    for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
-      const thumbKey = `${thumbBase}.${ext}`;
-      try {
-        await r2.send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: thumbKey }));
-        console.log(`[DELETE] Thumbnail terhapus: ${thumbKey}`);
-        break; // cukup hapus satu
-      } catch { /* tidak masalah jika tidak ada */ }
-    }
-
-    // Invalidate cache agar daftar film ter-refresh
-    filmsCache = [];
+    // Invalidasi cache film agar list terbaru
+    filmsCache   = [];
     filmsCacheTime = 0;
 
-    res.json({ success: true, message: 'Video berhasil dihapus' });
+    const shortName = key.split('/').pop();
+    console.log(`[DELETE] Admin hapus: ${key}${thumbKey ? ' + ' + thumbKey : ''}`);
+    addServerLog('Admin', `menghapus video: ${shortName}`, '#EF4444', 'kick');
+
+    res.json({ success: true, deleted: toDelete.map(o => o.Key) });
   } catch (err) {
-    console.error('[DELETE] R2 delete error:', err.name, err.message);
-    res.status(500).json({ success: false, message: 'Gagal menghapus video dari R2' });
+    console.error('[DELETE] R2 error:', err.name, err.message);
+    res.status(500).json({ success: false, message: 'Gagal menghapus dari R2: ' + err.message });
   }
 });
 

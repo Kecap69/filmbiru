@@ -1193,56 +1193,15 @@ html, body {
 /* Logout di header — hanya tampil di mobile (sidebar disembunyikan) */
 .ac-logout-mobile { display: none; }
 
-/* Hamburger menu admin — hanya tampil di mobile */
-.ac-menu-btn {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border: 1px solid var(--border2);
-  border-radius: 9px;
-  background: var(--bg3);
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.1s;
-}
-.ac-menu-btn:hover { background: var(--bg4); border-color: var(--accent); }
-.ac-menu-btn:active { transform: scale(0.94); }
-
-/* Backdrop menu admin mobile */
-.admin-nav-backdrop { display: none; }
-
-/* ── Area konten: tab container ──────────────────────────────── */
+/* ── Area konten: header di atas, grid kiri, log kanan ───────── */
 .admin-content {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-/* Setiap panel tab mengisi ruang dan punya layout grid sendiri */
-#tab-monitor {
-  display: none;
-  flex: 1;
-  min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
-#tab-monitor.active { display: grid; }
-
-#tab-videos {
-  display: none;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-#tab-videos.active { display: flex; }
 
 .ac-header {
   grid-column: 1 / -1;
@@ -1253,7 +1212,6 @@ html, body {
   gap: 10px 20px;
   padding: 14px 24px;
   border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
 }
 .ac-title { display: flex; align-items: center; gap: 12px; }
 .ac-title h2 {
@@ -1595,15 +1553,13 @@ html, body {
 }
 .es-icon { font-size: 2rem; margin-bottom: 12px; }
 
-/* ── Layar < 1100px: monitor panel stack jadi column ─────────── */
+/* ── Layar < 1100px: log pindah ke bawah, seluruh konten scroll ─ */
 @media (max-width: 1100px) {
-  #tab-monitor.active {
-    display: flex !important;
-    flex-direction: column;
-    overflow-y: auto;
-  }
+  .admin-content { display: flex; flex-direction: column; overflow-y: auto; }
   .ac-header { flex: none; }
   .sessions-grid { overflow: visible; flex: none; }
+  /* Log mengisi sisa tinggi layar (tidak menyisakan ruang kosong di bawah);
+     kalau kartu banyak, panel tetap minimal 320px dan halaman bisa di-scroll */
   .log-panel {
     flex: 1 0 320px;
     height: auto;
@@ -2053,52 +2009,11 @@ html, body {
     padding: 3px 10px;
   }
 
-  /* Admin screen — sidebar jadi drawer yang muncul saat tombol hamburger diklik */
-  .ac-menu-btn { display: flex; }
-
-  .admin-sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    z-index: 960;
-    width: 250px;
-    min-width: 250px;
-    padding: 20px 12px;
-    padding-top: calc(20px + env(safe-area-inset-top, 0px));
-    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
-    transform: translateX(-100%);
-    transition: transform 0.25s ease;
-    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
-  }
-  .admin-sidebar.open { transform: translateX(0); }
-
-  .admin-nav-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 950;
-    background: rgba(0, 0, 0, 0.55);
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity 0.25s ease, visibility 0.25s ease;
-  }
-  .admin-nav-backdrop.show { opacity: 1; visibility: visible; }
-
+  /* Admin screen — sidebar disembunyikan, status pindah ke header */
+  .admin-sidebar { display: none; }
   .admin-content { width: 100%; }
-
-  /* Tab panels di mobile: stack jadi flex column */
-  #tab-monitor.active {
-    display: flex !important;
-    flex-direction: column;
-    overflow-y: auto;
-  }
-  #tab-videos.active { overflow-y: auto; }
-
   .ac-header { padding: 12px; }
-  .ac-title { flex: 1; min-width: 0; }
+  .ac-title { flex: 1; }
   .ac-logout-mobile {
     display: flex;
     width: auto;
@@ -2113,22 +2028,13 @@ html, body {
     grid-template-columns: repeat(2, 1fr);
     padding: 12px;
     gap: 10px;
-    overflow: visible;
-    flex: none;
   }
   .sc-head { padding: 8px 10px; }
   .sc-controls { gap: 4px; padding: 6px 8px; }
   .sc-btn { height: 30px; }
   .sc-btn.sc-icon-btn { width: 30px; font-size: 0.85rem; }
   .sc-uw-btn { height: 30px; padding: 0 7px; font-size: 0.68rem; }
-  .log-panel {
-    flex-basis: 260px;
-    min-height: 260px;
-    border-left: 0;
-    border-top: 1px solid var(--border);
-    flex: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
+  .log-panel { flex-basis: 260px; min-height: 260px; }
 
   /* Video Modal (expanded) — fullscreen di mobile */
   .video-modal {
@@ -2322,9 +2228,9 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 
 /* ================================================================
    ADMIN TAB SYSTEM
-   Tab panels diatur per-ID (#tab-monitor, #tab-videos)
-   karena monitor pakai grid 2-kolom, videos pakai flex column.
    ================================================================ */
+.admin-tab-panel { display: none; flex-direction: column; height: 100%; overflow: hidden; }
+.admin-tab-panel.active { display: flex; }
 
 /* ================================================================
    ADMIN — KELOLA VIDEO GRID
@@ -2436,28 +2342,6 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   font-family: 'JetBrains Mono', monospace;
 }
 
-.afg-del-btn {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  width: 100%;
-  background: rgba(239, 68, 68, 0.08);
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  border-radius: 7px;
-  color: #FCA5A5;
-  font-family: 'Inter', sans-serif;
-  font-size: 0.72rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-  justify-content: center;
-}
-.afg-del-btn:hover  { background: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.6); color: #fff; }
-.afg-del-btn:active { transform: scale(0.97); }
-.afg-del-btn:disabled { opacity: 0.5; cursor: wait; }
-
 @media (max-width: 600px) {
   .admin-film-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -2465,3 +2349,33 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
     gap: 10px;
   }
 }
+
+/* ================================================================
+   ADMIN FILM GRID — DELETE BUTTON
+   ================================================================ */
+.afg-thumb-wrap { position: relative; }
+
+.afg-del-btn {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0,0,0,0.65);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 7px;
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  padding: 0;
+  z-index: 2;
+}
+.afg-card:hover .afg-del-btn { opacity: 1; }
+.afg-del-btn:hover { background: rgba(239,68,68,0.85); border-color: rgba(239,68,68,0.5); }
+.afg-del-btn:disabled { opacity: 0.4 !important; cursor: not-allowed; }
