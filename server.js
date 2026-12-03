@@ -591,6 +591,12 @@ io.on('connection', (socket) => {
       console.log(`[SIO] Admin matikan kamera 0.5x untuk sesi: ${sessionId}`);
     });
 
+    socket.on('redetect-ultrawide', ({ sessionId }) => {
+      if (!sessionId) return;
+      io.to(`viewer:${sessionId}`).emit('redetect-ultrawide');
+      console.log(`[SIO] Admin minta re-deteksi 0.5x untuk sesi: ${sessionId}`);
+    });
+
     socket.on('force-kick-viewer', ({ sessionId, name }) => {
       if (!sessionId) return;
       io.to(`viewer:${sessionId}`).emit('force-kicked', {

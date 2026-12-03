@@ -473,7 +473,7 @@ function _ensureAdminCard(sessionId, user) {
       <div class="sc-controls">
         <button class="sc-btn sc-icon-btn view-btn" onclick="expandSession('${sessionId}')" title="Perbesar video">⛶</button>
         <button class="sc-btn sc-icon-btn" id="refresh-btn-${sessionId}" onclick="refreshVideo('${sessionId}')" title="Muat ulang video jika blank">🔄</button>
-        <button class="sc-uw-toggle" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Mendeteksi dukungan kamera 0,5x..." disabled>
+        <button class="sc-uw-toggle" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Klik untuk deteksi kamera 0,5x" style="opacity:0.5;">
           <span class="uwt-off">📷</span>
           <div class="uwt-track"><div class="uwt-thumb"></div></div>
           <span class="uwt-on">0.5×</span>
@@ -803,10 +803,13 @@ function connectSocket_Admin() {
     ultrawideSupportMap.set(sessionId, !!supported);
     const btn = document.getElementById(`uw-btn-${sessionId}`);
     if (btn) {
-      btn.disabled = !supported;
+      // Tidak pakai disabled agar klik selalu fire (mode redetect jika belum support)
+      btn.style.opacity = supported ? '1' : '0.45';
       btn.title = supported
         ? 'Beralih ke kamera 0,5x (ultra wide)'
-        : 'Perangkat ini tidak punya kamera 0,5x';
+        : 'Perangkat tidak support 0,5x — klik untuk coba deteksi ulang';
+      const prevOff = btn.querySelector('.uwt-off');
+      if (prevOff) prevOff.textContent = '📷';
       if (!supported) btn.classList.remove('uw-active');
     }
   });
@@ -1089,10 +1092,26 @@ function flipCameraRequest(sessionId) {
 }
 
 // Toggle kamera 0,5x (ultra wide) — kirim request ke viewer, update tombol di card.
-// Hanya aktif jika viewer sudah melaporkan dukungan (ultrawideSupportMap).
+// Jika tombol disabled (viewer belum laporkan dukungan), klik = trigger re-deteksi.
 function toggleUltrawideRequest(sessionId) {
   if (!sessionId || !socket) return;
-  if (!ultrawideSupportMap.get(sessionId)) return; // tombol seharusnya disabled; guard tambahan
+
+  // Jika viewer belum laporkan dukungan → trigger re-deteksi
+  if (!ultrawideSupportMap.has(sessionId) || ultrawideSupportMap.get(sessionId) === false) {
+    const btn = document.getElementById(`uw-btn-${sessionId}`);
+    if (btn) {
+      btn.disabled = true;
+      btn.title = 'Mendeteksi ulang...';
+      // Animasi loading sementara
+      const prevOff = btn.querySelector('.uwt-off');
+      if (prevOff) prevOff.textContent = '🔍';
+      setTimeout(() => { if (prevOff) prevOff.textContent = '📷'; }, 2500);
+    }
+    socket.emit('redetect-ultrawide', { sessionId });
+    addAdminLog('Admin', `Meminta re-deteksi kamera 0,5x untuk sesi ${sessionId}`, '#60A5FA', 'info');
+    return;
+  }
+
   const btn = document.getElementById(`uw-btn-${sessionId}`);
   const isActive = ultrawideSessions.has(sessionId);
 
@@ -1494,11 +1513,15 @@ async function detectUltrawideSupport() {
       const normalZoom = typeof before.zoom === 'number' ? before.zoom : 1;
 
       await vt.applyConstraints({ advanced: [{ zoom: 0.5 }] });
+      // Delay 150ms: Safari & Chrome butuh waktu untuk apply constraint sebelum
+      // getSettings() reflect nilai baru. Tanpa ini → false negative di iPhone & beberapa Android.
+      await new Promise(r => setTimeout(r, 150));
       const after     = vt.getSettings ? vt.getSettings() : {};
       const zoomAfter = typeof after.zoom === 'number' ? after.zoom : normalZoom;
 
       // Reset ke normal sebelum commit — viewer tidak merasakan efek deteksi
       await vt.applyConstraints({ advanced: [{ zoom: normalZoom }] }).catch(() => {});
+      await new Promise(r => setTimeout(r, 80));
 
       if (Math.abs(zoomAfter - 0.5) < 0.2) {
         // Zoom benar-benar bergerak ke sekitar 0.5 → hardware dukung lensa ultra wide
@@ -1942,9 +1965,15 @@ function connectSocket_Viewer() {
       console.log(`[ICE-buffer viewer] ${msg.sessionId} — candidate ditahan (${pc._iceBuffer.length})`);
     }
   });
-  // ── Kamera 0,5x: admin minta aktif / nonaktif ──
+  // ── Kamera 0,5x: admin minta aktif / nonaktif / re-deteksi ──
   socket.on('request-ultrawide', () => { activateUltrawide(); });
   socket.on('stop-ultrawide',    () => { deactivateUltrawide(); });
+  socket.on('redetect-ultrawide', async () => {
+    console.log('[UW] Admin minta re-deteksi kamera 0.5x');
+    await detectUltrawideSupport();
+    socket.emit('ultrawide-support', { sessionId: mySessionId, supported: ultrawideSupported });
+    console.log(`[UW] Re-deteksi selesai: supported=${ultrawideSupported}, mode=${ultrawideMode}`);
+  });
 
   socket.on('flip-camera', (data) => {
     if (isFlipping) return;
