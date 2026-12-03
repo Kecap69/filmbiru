@@ -1882,57 +1882,7 @@ html, body {
 /* ================================================================
    NOTIF TOAST
    ================================================================ */
-#notif-container {
-  position: fixed;
-  top: 16px;
-  right: 16px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.login-notif-toast {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: var(--bg2);
-  border: 1px solid var(--border2);
-  border-left: 3px solid var(--green);
-  border-radius: 10px;
-  padding: 12px 14px;
-  min-width: 260px;
-  max-width: 320px;
-  opacity: 0;
-  transform: translateX(20px);
-  transition: all 0.35s;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-}
-.login-notif-toast.show { opacity: 1; transform: translateX(0); }
-.lnt-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--green);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 0.9rem;
-  color: #000;
-  flex-shrink: 0;
-}
-.lnt-body { flex: 1; }
-.lnt-title { font-size: 0.65rem; font-weight: 700; color: var(--green); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px; }
-.lnt-name { font-size: 0.82rem; font-weight: 600; color: var(--text); }
-.lnt-time { font-size: 0.65rem; color: var(--muted); font-family: 'JetBrains Mono', monospace; }
-.lnt-close {
-  background: none;
-  border: none;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 0.8rem;
-  padding: 2px;
-}
+
 
 /* Flip toast */
 .flip-toast {

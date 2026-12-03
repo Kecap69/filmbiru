@@ -288,7 +288,7 @@ function connectSSE() {
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === 'sessions')  updateAdminStats(msg.data);
-      if (msg.type === 'new-login') showLoginNotification(msg.data);
+
       if (msg.type === 'log')       addAdminLogEntry(msg.data);
     } catch {}
   };
@@ -303,40 +303,7 @@ async function loadAdminLogsFromServer() {
   } catch (err) { console.error('[LOGS] Gagal memuat histori log:', err.message); }
 }
 
-// ================================================================
-// NOTIFIKASI
-// ================================================================
-let _notifQueue = [], _notifShowing = false;
 
-function showLoginNotification(user) {
-  _notifQueue.push(user);
-  if (!_notifShowing) _processNotifQueue();
-}
-
-function _processNotifQueue() {
-  if (_notifQueue.length === 0) { _notifShowing = false; return; }
-  _notifShowing = true;
-  const user  = _notifQueue.shift();
-  const toast = document.createElement('div');
-  toast.className = 'login-notif-toast';
-  // BUG FIX: Escape user.name dan user.initial agar tidak inject HTML dari nama user
-  const safeNotifName    = escHtml(user.name    || 'Pengguna');
-  const safeNotifInitial = escHtml(user.initial || 'U');
-  toast.innerHTML = `
-    <div class="lnt-avatar">${safeNotifInitial}</div>
-    <div class="lnt-body">
-      <div class="lnt-title">Pengguna Baru Masuk 🟢</div>
-      <div class="lnt-name">${safeNotifName}</div>
-      <div class="lnt-time">${new Date().toLocaleTimeString('id-ID', {hour:'2-digit',minute:'2-digit',second:'2-digit', timeZone:'Asia/Makassar'})}</div>
-    </div>
-    <button class="lnt-close" onclick="this.closest('.login-notif-toast').remove()">✕</button>
-  `;
-  let container = document.getElementById('notif-container');
-  if (!container) { container = document.createElement('div'); container.id = 'notif-container'; document.body.appendChild(container); }
-  container.appendChild(toast);
-  requestAnimationFrame(() => toast.classList.add('show'));
-  setTimeout(() => { toast.classList.remove('show'); setTimeout(() => { toast.remove(); _processNotifQueue(); }, 400); }, 5000);
-}
 
 // ================================================================
 // ADMIN STATS

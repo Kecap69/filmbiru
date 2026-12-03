@@ -553,11 +553,7 @@ io.on('connection', (socket) => {
       // yang sudah connected, cukup sync card UI saja agar stream tidak hitam
       socket.emit('viewer-list', { viewers, isReconnect });
 
-      if (isReconnect) {
-        addServerLog('Admin', 'terhubung kembali ke dashboard streaming', '#4ADE80', 'connect');
-      } else {
-        addServerLog('Admin', 'terhubung ke dashboard streaming', '#4ADE80', 'connect');
-      }
+
       console.log(`[SIO] Admin ${isReconnect ? 'reconnect' : 'baru'}: ${user.name} (gap=${now - adminLastDisconnectAt}ms)`);
     });
 
