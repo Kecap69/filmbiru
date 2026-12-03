@@ -1193,6 +1193,27 @@ html, body {
 /* Logout di header — hanya tampil di mobile (sidebar disembunyikan) */
 .ac-logout-mobile { display: none; }
 
+/* Hamburger menu admin — hanya tampil di mobile */
+.ac-menu-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 1px solid var(--border2);
+  border-radius: 9px;
+  background: var(--bg3);
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+.ac-menu-btn:hover { background: var(--bg4); border-color: var(--accent); }
+.ac-menu-btn:active { transform: scale(0.94); }
+
+/* Backdrop menu admin mobile */
+.admin-nav-backdrop { display: none; }
+
 /* ── Area konten: header di atas, grid kiri, log kanan ───────── */
 .admin-content {
   flex: 1;
@@ -2009,11 +2030,43 @@ html, body {
     padding: 3px 10px;
   }
 
-  /* Admin screen — sidebar disembunyikan, status pindah ke header */
-  .admin-sidebar { display: none; }
+  /* Admin screen — sidebar jadi drawer yang muncul saat tombol hamburger diklik */
+  .ac-menu-btn { display: flex; }
+
+  .admin-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    z-index: 960;
+    width: 250px;
+    min-width: 250px;
+    padding: 20px 12px;
+    padding-top: calc(20px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+    box-shadow: 8px 0 30px rgba(0, 0, 0, 0.5);
+  }
+  .admin-sidebar.open { transform: translateX(0); }
+
+  .admin-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 950;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+  }
+  .admin-nav-backdrop.show { opacity: 1; visibility: visible; }
+
   .admin-content { width: 100%; }
   .ac-header { padding: 12px; }
-  .ac-title { flex: 1; }
+  .ac-title { flex: 1; min-width: 0; }
   .ac-logout-mobile {
     display: flex;
     width: auto;
