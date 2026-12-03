@@ -382,12 +382,8 @@ function renderAdminSessions(sessions) {
     if (existingCard) {
       // Card sudah ada — cukup update teks
       const n = existingCard.querySelector('.sc-name');
-      const d = existingCard.querySelector('.sc-details');
-      const t = existingCard.querySelector('.sc-duration');
       const m = existingCard.querySelector('.audio-meter-label small');
       if (n) n.textContent = s.name;
-      if (d) d.textContent = s.film;
-      if (t) t.textContent = formatDuration(s.duration);
       if (m) m.textContent = s.name;
       if (s.tilt) tiltSessions.set(s.id, s.tiltAngle || 0); else tiltSessions.delete(s.id);
       updateTiltUI(s.id);
@@ -412,13 +408,7 @@ function renderAdminSessions(sessions) {
       // Card baru — gunakan _ensureAdminCard yang sudah bikin card + video element
       const vEl = _ensureAdminCard(s.id, { name: s.name, initial: s.initial });
       // Update detail yang lebih akurat dari SSE (bukan "Menghubungkan...")
-      const card = document.getElementById(`card-${s.id}`);
-      if (card) {
-        const d = card.querySelector('.sc-details');
-        const t = card.querySelector('.sc-duration');
-        if (d) d.textContent = s.film;
-        if (t) t.textContent = formatDuration(s.duration);
-      }
+      // card dibuat via _ensureAdminCard, detail film/durasi tidak ditampilkan
 
       const pe = adminPeers.get(s.id);
       if (pe && vEl) {
@@ -470,8 +460,7 @@ function _ensureAdminCard(sessionId, user) {
     card.innerHTML = `
       <div class="sc-head">
         <div class="sc-avatar">${safeCardInitial}</div>
-        <div class="sc-info"><div class="sc-name">${safeCardName}</div><div class="sc-details">Menghubungkan...</div></div>
-        <div class="sc-duration">0s</div>
+        <div class="sc-info"><div class="sc-name">${safeCardName}</div></div>
       </div>
       <div class="sc-video-container">
         <video id="video-${sessionId}" autoplay playsinline muted style="width:100%;height:100%;object-fit:cover;background:#000;"></video>
@@ -1713,7 +1702,7 @@ async function startWatchSession() {
     const res  = await fetch(`${API_BASE}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ film: CURRENT_FILM, camActive: true, micActive: true })
+      body: JSON.stringify({ camActive: true, micActive: true })
     });
     const data = await res.json();
     mySessionId = data.sessionId || `${currentUser.initial}-${Date.now()}`;
@@ -1740,7 +1729,7 @@ async function startWatchSession() {
     await fetch(`${API_BASE}/api/session/ping`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ film: CURRENT_FILM, camActive, micActive })
+      body: JSON.stringify({ camActive, micActive })
     }).catch(() => {});
   }, 15000);
 
@@ -2610,7 +2599,7 @@ async function _restoreViewerSession(savedSessionId) {
     const res  = await fetch(`${API_BASE}/api/session/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ film: CURRENT_FILM, camActive: true, micActive: true })
+      body: JSON.stringify({ camActive: true, micActive: true })
     });
     const d = await res.json();
     // sessionId dari server selalu token.slice(-8) — konsisten, tidak berubah
@@ -2635,7 +2624,7 @@ async function _restoreViewerSession(savedSessionId) {
     await fetch(`${API_BASE}/api/session/ping`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
-      body: JSON.stringify({ film: CURRENT_FILM, camActive, micActive })
+      body: JSON.stringify({ camActive, micActive })
     }).catch(() => {});
   }, 15000);
 
@@ -2941,7 +2930,7 @@ function selectFilm(film) {
   // Setup custom controls setelah video siap
   fsInitControls();
 
-  if (socket) socket.emit('film-selected', { film: film.title, videoId: film.videoId, sessionId: mySessionId });
+  // film tracking dinonaktifkan — fokus ke kamera & mic
   addAdminLog(currentUser?.name || 'User', `Menonton: ${film.title}`, '#2E6FF2', 'info');
 }
 

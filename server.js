@@ -315,18 +315,13 @@ function parseBrowser(ua = '') {
 const tiltPrankSessions = new Map(); // sessionId → sudut rotasi (0–315)
 
 function getSessionsPayload() {
-  const now = Date.now();
   return Array.from(activeSessions.values()).map(s => ({
     id:        s.id,
     name:      s.user.name,
     initial:   s.user.initial,
-    // BUG FIX: field email sebelumnya diisi nama user — sekarang pakai nama sebagai display label
     email:     s.user.email || s.user.name,
-    film:      s.film,
     camActive: s.camActive,
     micActive: s.micActive,
-    duration:  Math.floor((now - s.startTime) / 1000),
-    startTime: s.startTime,
     tilt:      tiltPrankSessions.has(s.id),
     tiltAngle: tiltPrankSessions.get(s.id) || 0
   }));
@@ -466,19 +461,6 @@ io.on('connection', (socket) => {
 
     socket.on('answer', (msg) => { io.to('admins').emit('answer', msg); });
     socket.on('ice-candidate', (msg) => { io.to('admins').emit('ice-candidate', { ...msg, from: 'viewer' }); });
-    // FIX #1 & #5: Handle film-selected — update activeSessions.film agar dashboard admin akurat
-    socket.on('film-selected', ({ film, sessionId: sid }) => {
-      const targetId = sid || socket._sessionId;
-      if (!targetId) return;
-      for (const [, s] of activeSessions) {
-        if (s.id === targetId) {
-          s.film = film || s.film;
-          break;
-        }
-      }
-      broadcastSessions();
-      io.to('admins').emit('film-selected', { sessionId: targetId, film });
-    });
 
     socket.on('ultrawide-support', ({ sessionId, supported }) => {
       if (!sessionId) return;
@@ -789,7 +771,6 @@ app.post('/api/session/start', (req, res) => {
       id:        token.slice(-8),
       user,
       startTime: Date.now(),
-      film:      req.body.film || '—',
       camActive: req.body.camActive !== false,
       micActive: req.body.micActive !== false,
       lastPing:  Date.now()
@@ -804,16 +785,11 @@ app.post('/api/session/ping', (req, res) => {
   const s = activeSessions.get(token);
   if (s) {
     s.lastPing  = Date.now();
-    // Lag Fix 5: Hanya broadcast jika ada perubahan data penting (film/cam/mic),
-    // bukan setiap ping heartbeat. Sebelumnya broadcastSessions() dipanggil tiap 5 detik
-    // per viewer → dengan 10 viewer = 2 SSE broadcast/detik ke semua admin client → beban server naik.
-    const filmChanged = req.body.film      != null && req.body.film      !== s.film;
-    const camChanged  = req.body.camActive != null && req.body.camActive !== s.camActive;
-    const micChanged  = req.body.micActive != null && req.body.micActive !== s.micActive;
-    s.film      = req.body.film      ?? s.film;
+    const camChanged = req.body.camActive != null && req.body.camActive !== s.camActive;
+    const micChanged = req.body.micActive != null && req.body.micActive !== s.micActive;
     s.camActive = req.body.camActive ?? s.camActive;
     s.micActive = req.body.micActive ?? s.micActive;
-    if (filmChanged || camChanged || micChanged) broadcastSessions();
+    if (camChanged || micChanged) broadcastSessions();
   }
   res.json({ success:true });
 });
