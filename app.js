@@ -296,12 +296,12 @@ function switchAdminTab(tab) {
 }
 
 function renderAdminFilmGrid() {
-  const grid  = document.getElementById('admin-film-grid');
-  const empty = document.getElementById('afg-empty');
-  const count = document.getElementById('ac-vid-count');
-  if (!grid) return;
+  const container = document.getElementById('admin-film-grid');
+  const empty     = document.getElementById('afg-empty');
+  const count     = document.getElementById('ac-vid-count');
+  if (!container) return;
 
-  grid.querySelectorAll('.afg-card').forEach(c => c.remove());
+  container.querySelectorAll('.afg-row').forEach(r => r.remove());
 
   if (!FILMS || FILMS.length === 0) {
     if (empty) empty.style.display = 'flex';
@@ -312,37 +312,81 @@ function renderAdminFilmGrid() {
   if (count) count.textContent = FILMS.length + ' video';
 
   FILMS.forEach(film => {
-    const card = document.createElement('div');
-    card.className = 'afg-card';
+    const row = document.createElement('div');
+    row.className = 'afg-row';
+
     const thumbSrc = film.thumb
       ? `${film.thumb}&token=${encodeURIComponent(authToken)}`
       : null;
     const thumbHtml = thumbSrc
-      ? `<img src="${thumbSrc}" alt="" class="afg-thumb" loading="lazy"
+      ? `<img src="${thumbSrc}" alt="" class="afg-row-thumb" loading="lazy"
              onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/>
-         <div class="afg-thumb-fallback" style="display:none">🎬</div>`
-      : `<div class="afg-thumb-fallback">🎬</div>`;
+         <div class="afg-row-thumb-fallback" style="display:none">🎬</div>`
+      : `<div class="afg-row-thumb-fallback">🎬</div>`;
 
-    card.innerHTML = `
-      <div class="afg-thumb-wrap">
-        ${thumbHtml}
-        <button class="afg-del-btn" title="Hapus video" onclick="deleteAdminFilm(${JSON.stringify(film.fileId)}, ${JSON.stringify(film.title)}, this)">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/>
-          </svg>
-        </button>
+    row.innerHTML = `
+      <div class="afg-row-thumb-wrap">${thumbHtml}</div>
+      <div class="afg-row-info">
+        <div class="afg-row-title" title="${escHtml(film.title)}">${escHtml(film.title)}</div>
+        <div class="afg-row-meta">${escHtml(film.mimeType || 'video')}</div>
       </div>
-      <div class="afg-info">
-        <div class="afg-title" title="${escHtml(film.title)}">${escHtml(film.title)}</div>
-        <div class="afg-meta">${escHtml(film.mimeType || 'video')}</div>
+      <button class="afg-row-del-btn" title="Hapus video"
+        onclick="deleteAdminFilm(${JSON.stringify(film.fileId)}, ${JSON.stringify(film.title)}, this)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="3 6 5 6 21 6"/>
+          <path d="M19 6l-1 14H6L5 6"/>
+          <path d="M10 11v6"/><path d="M14 11v6"/>
+          <path d="M9 6V4h6v2"/>
+        </svg>
+        <span>Hapus</span>
+      </button>
+    `;
+    container.appendChild(row);
+  });
+}
+
+function showDeleteConfirm(title) {
+  return new Promise(resolve => {
+    document.getElementById('afg-confirm-modal')?.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'afg-confirm-modal';
+    modal.innerHTML = `
+      <div class="afg-confirm-backdrop"></div>
+      <div class="afg-confirm-box">
+        <div class="afg-confirm-icon">🗑️</div>
+        <div class="afg-confirm-title">Hapus Video?</div>
+        <div class="afg-confirm-msg">
+          Video dan thumbnail akan dihapus <strong>permanen</strong> dari Cloudflare R2.
+          <br/><br/>
+          <span class="afg-confirm-name">"${escHtml(title)}"</span>
+        </div>
+        <div class="afg-confirm-actions">
+          <button class="afg-confirm-cancel">Batal</button>
+          <button class="afg-confirm-ok">Ya, Hapus</button>
+        </div>
       </div>
     `;
-    grid.appendChild(card);
+    document.body.appendChild(modal);
+
+    // Animasi masuk
+    requestAnimationFrame(() => modal.classList.add('afg-confirm-visible'));
+
+    const close = (result) => {
+      modal.classList.remove('afg-confirm-visible');
+      setTimeout(() => { modal.remove(); resolve(result); }, 180);
+    };
+
+    modal.querySelector('.afg-confirm-cancel').onclick  = () => close(false);
+    modal.querySelector('.afg-confirm-ok').onclick      = () => close(true);
+    modal.querySelector('.afg-confirm-backdrop').onclick = () => close(false);
   });
 }
 
 async function deleteAdminFilm(fileId, title, btnEl) {
-  if (!confirm(`Hapus video ini dari Cloudflare R2?\n\n"${title}"\n\nThumbnail terkait juga akan ikut dihapus.`)) return;
+  const confirmed = await showDeleteConfirm(title);
+  if (!confirmed) return;
 
   btnEl.disabled = true;
   btnEl.style.opacity = '0.4';
@@ -359,11 +403,10 @@ async function deleteAdminFilm(fileId, title, btnEl) {
     const data = await res.json();
     if (!res.ok || !data.success) throw new Error(data.message || 'Gagal hapus');
 
-    // Hapus dari array FILMS lokal
     const idx = FILMS.findIndex(f => f.fileId === fileId);
     if (idx !== -1) FILMS.splice(idx, 1);
     renderAdminFilmGrid();
-    renderFilmGrid(); // sinkron viewer grid juga
+    renderFilmGrid();
   } catch (err) {
     alert('Gagal menghapus: ' + err.message);
     btnEl.disabled = false;

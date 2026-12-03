@@ -2265,18 +2265,19 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 .ac-refresh-btn:hover { background: var(--bg3); border-color: var(--accent); }
 .ac-refresh-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* ================================================================
+   ADMIN FILM LIST — layout daftar vertikal
+   ================================================================ */
 .admin-film-grid {
   flex: 1;
   overflow-y: auto;
-  padding: 20px;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 14px;
-  align-content: start;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .afg-empty {
-  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2289,46 +2290,53 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
 }
 .afg-empty .es-icon { font-size: 2.5rem; }
 
-.afg-card {
+/* Baris daftar */
+.afg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   background: var(--bg2);
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
-  transition: border-color 0.15s, transform 0.15s;
+  padding: 8px 10px;
+  transition: border-color 0.15s;
 }
-.afg-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.afg-row:hover { border-color: var(--accent); }
 
-.afg-thumb-wrap {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  background: var(--bg4);
+/* Thumbnail kecil fixed */
+.afg-row-thumb-wrap {
+  flex-shrink: 0;
+  width: 80px;
+  height: 56px;
+  border-radius: 7px;
   overflow: hidden;
+  background: var(--bg4);
 }
-.afg-thumb {
+.afg-row-thumb {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
-.afg-thumb-fallback {
+.afg-row-thumb-fallback {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.6rem;
+  font-size: 1.4rem;
   color: var(--muted2);
-  background: var(--bg4);
 }
 
-.afg-info {
-  padding: 10px 12px;
+/* Info nama + meta */
+.afg-row-info {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
-.afg-title {
+.afg-row-title {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--text);
@@ -2336,59 +2344,109 @@ html.tilt-landscape-4col .film-card:hover .fc-title-overlay { opacity: 1 !import
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.afg-meta {
+.afg-row-meta {
   font-size: 0.68rem;
   color: var(--muted);
   font-family: 'JetBrains Mono', monospace;
 }
 
-@media (max-width: 900px) {
-  .admin-film-grid {
-    grid-template-columns: repeat(2, 1fr);
-    padding: 12px;
-    gap: 10px;
-  }
-  .afg-info {
-    padding: 8px 10px;
-  }
-  .afg-title {
-    font-size: 0.75rem;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
+/* Tombol hapus selalu terlihat */
+.afg-row-del-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  background: rgba(239,68,68,0.10);
+  border: 1px solid rgba(239,68,68,0.25);
+  border-radius: 8px;
+  color: #EF4444;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  white-space: nowrap;
 }
+.afg-row-del-btn:hover  { background: rgba(239,68,68,0.25); border-color: rgba(239,68,68,0.5); }
+.afg-row-del-btn:active { background: rgba(239,68,68,0.35); }
+.afg-row-del-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ================================================================
-   ADMIN FILM GRID — DELETE BUTTON
+   KONFIRMASI HAPUS — modal custom
    ================================================================ */
-.afg-thumb-wrap { position: relative; }
-
-.afg-del-btn {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 28px;
-  height: 28px;
+#afg-confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+#afg-confirm-modal.afg-confirm-visible { opacity: 1; }
+
+.afg-confirm-backdrop {
+  position: absolute;
+  inset: 0;
   background: rgba(0,0,0,0.65);
-  border: 1px solid rgba(255,255,255,0.12);
-  border-radius: 7px;
-  color: #fff;
-  cursor: pointer;
-  opacity: 1;
-  transition: opacity 0.15s, background 0.15s;
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  padding: 0;
-  z-index: 2;
 }
-.afg-del-btn:hover { background: rgba(239,68,68,0.85); border-color: rgba(239,68,68,0.5); }
-.afg-del-btn:disabled { opacity: 0.4 !important; cursor: not-allowed; }
+.afg-confirm-box {
+  position: relative;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px 24px 22px;
+  max-width: 310px;
+  width: calc(100% - 48px);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+  transform: translateY(10px);
+  transition: transform 0.18s;
+}
+#afg-confirm-modal.afg-confirm-visible .afg-confirm-box { transform: translateY(0); }
+
+.afg-confirm-icon  { font-size: 2rem; line-height: 1; }
+.afg-confirm-title { font-size: 1rem; font-weight: 700; color: var(--text); }
+.afg-confirm-msg   { font-size: 0.8rem; color: var(--muted); line-height: 1.55; }
+.afg-confirm-name  { color: var(--text); font-weight: 600; word-break: break-all; }
+
+.afg-confirm-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+.afg-confirm-cancel {
+  flex: 1;
+  padding: 10px;
+  background: var(--bg4);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.afg-confirm-cancel:hover { background: var(--bg3); }
+.afg-confirm-ok {
+  flex: 1;
+  padding: 10px;
+  background: rgba(239,68,68,0.15);
+  border: 1px solid rgba(239,68,68,0.3);
+  border-radius: 9px;
+  color: #EF4444;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.afg-confirm-ok:hover { background: rgba(239,68,68,0.28); border-color: rgba(239,68,68,0.55); }
 
 /* ================================================================
    ADMIN SIDEBAR — paksa sembunyi di layar <= 900px
