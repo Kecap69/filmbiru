@@ -17,6 +17,17 @@ const PORT   = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
+app.set('trust proxy', true); // baca x-forwarded-for dengan benar di balik Cloudflare/proxy
+
+// ── Ambil IP asli klien ────────────────────────────────────────────
+// Prioritas: CF-Connecting-IP (Cloudflare) → X-Forwarded-For → socket
+function getClientIP(req) {
+  const cf  = req.headers['cf-connecting-ip'];
+  if (cf) return cf.trim();
+  const xff = req.headers['x-forwarded-for'];
+  if (xff) return xff.split(',')[0].trim();
+  return req.socket?.remoteAddress || req.connection?.remoteAddress || 'Unknown';
+}
 
 // ===========================
 // CONFIG
@@ -731,8 +742,9 @@ app.post('/api/login', async (req, res) => {
 
   const waktu     = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
   const totalSesi = activeSessions.size + 1;
+  const clientIP  = getClientIP(req);
   sendTelegramNotif(
-`🟢 <b>Pengguna Baru Masuk</b>\n\n👤 <b>Nama</b>       : ${trimmedName}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
+`🟢 <b>Pengguna Baru Masuk</b>\n\n👤 <b>Nama</b>       : ${trimmedName}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n🔌 <b>IP Address</b>: <code>${clientIP}</code>\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
   ).catch(e => console.error('[TELEGRAM] Login notif gagal:', e.message));
 
   res.json({ success: true, token, user: { name: trimmedName, initial, role: 'viewer' } });
@@ -760,8 +772,9 @@ app.post('/api/verify', async (req, res) => {
       const { browser, os, device } = parseBrowser(ua || req.headers['user-agent'] || '');
       const waktu     = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Makassar' });
       const totalSesi = activeSessions.size + 1;
+      const clientIP  = getClientIP(req);
       sendTelegramNotif(
-`🔄 <b>Pengguna Kembali (Sesi Lama)</b>\n\n👤 <b>Nama</b>       : ${user.name}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
+`🔄 <b>Pengguna Kembali (Sesi Lama)</b>\n\n👤 <b>Nama</b>       : ${user.name}\n🕐 <b>Waktu</b>      : ${waktu} WITA\n${device} <b>Perangkat</b> : ${os}\n🌐 <b>Browser</b>   : ${browser}\n🔌 <b>IP Address</b>: <code>${clientIP}</code>\n📊 <b>Sesi aktif</b>: ${totalSesi} pengguna\n\n— <i>Layar Biru Dashboard</i>`
       ).catch(e => console.error('[TELEGRAM] Restore notif gagal:', e.message));
     }
   } catch { res.status(401).json({ success:false }); }
