@@ -1441,90 +1441,29 @@ html, body {
 .sc-btn.kick-btn:hover { background: rgba(239,68,68,0.34); border-color: rgba(239,68,68,0.7); color: #fff; }
 .sc-btn.kick-btn:active { transform: scale(0.96); }
 
-/* ── Toggle 0.5x (ultrawide) ──────────────────────────────── */
-.sc-uw-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+/* ── Tombol klik 0.5× (ultra-wide) ───────────────────────── */
+.sc-uw-btn {
   height: 34px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--border2);
-  background: var(--bg3);
-  color: var(--muted2);
+  border: 1px solid rgba(59,130,246,0.38);
+  background: rgba(59,130,246,0.12);
+  color: #93C5FD;
   font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.2s;
-  white-space: nowrap;
-  user-select: none;
-  -webkit-user-select: none;
+  opacity: 1 !important;
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
 }
-.sc-uw-toggle:hover {
-  border-color: rgba(255,255,255,0.22);
-  color: var(--text);
-  background: var(--bg4);
+.sc-uw-btn:hover {
+  background: rgba(59,130,246,0.24);
+  border-color: rgba(96,165,250,0.7);
+  color: #fff;
 }
-.sc-uw-toggle:active { transform: scale(0.95); }
-
-/* Track pill */
-.uwt-track {
-  position: relative;
-  width: 28px;
-  height: 16px;
-  border-radius: 999px;
-  background: rgba(255,255,255,0.1);
-  border: 1px solid rgba(255,255,255,0.12);
-  flex-shrink: 0;
-  transition: background 0.2s, border-color 0.2s;
-}
-.uwt-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--muted2);
-  transition: transform 0.2s, background 0.2s;
-}
-
-/* Label kanan (0.5×) — selalu visible */
-.uwt-on {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--muted);
-  letter-spacing: -0.02em;
-  transition: color 0.2s;
-}
-/* Label kiri (ikon kamera) */
-.uwt-off {
-  font-size: 0.85rem;
-  line-height: 1;
-  transition: opacity 0.15s;
-}
-
-/* State: aktif */
-.sc-uw-toggle.uw-active {
-  background: rgba(16,185,129,0.12);
-  border-color: rgba(16,185,129,0.4);
-  color: #6EE7B7;
-}
-.sc-uw-toggle.uw-active:hover {
-  background: rgba(16,185,129,0.22);
-  border-color: rgba(16,185,129,0.65);
-}
-.sc-uw-toggle.uw-active .uwt-track {
-  background: rgba(16,185,129,0.35);
-  border-color: rgba(16,185,129,0.5);
-}
-.sc-uw-toggle.uw-active .uwt-thumb {
-  transform: translateX(12px);
-  background: #10B981;
-}
-.sc-uw-toggle.uw-active .uwt-on { color: #6EE7B7; }
+.sc-uw-btn:active { transform: scale(0.95); }
+.sc-uw-btn:disabled { opacity: 0.75; cursor: wait; }
 
 .tap-to-play-overlay {
   position: absolute;
@@ -2144,10 +2083,7 @@ html, body {
   .sc-controls { gap: 4px; padding: 6px 8px; }
   .sc-btn { height: 30px; }
   .sc-btn.sc-icon-btn { width: 30px; font-size: 0.85rem; }
-  .sc-uw-toggle { height: 30px; padding: 0 7px; font-size: 0.68rem; gap: 4px; }
-  .uwt-track { width: 24px; height: 14px; }
-  .uwt-thumb { width: 8px; height: 8px; }
-  .sc-uw-toggle.uw-active .uwt-thumb { transform: translateX(10px); }
+  .sc-uw-btn { height: 30px; padding: 0 7px; font-size: 0.68rem; }
   .log-panel { flex-basis: 260px; min-height: 260px; }
 
   /* Video Modal (expanded) — fullscreen di mobile */

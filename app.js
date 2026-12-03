@@ -473,10 +473,8 @@ function _ensureAdminCard(sessionId, user) {
       <div class="sc-controls">
         <button class="sc-btn sc-icon-btn view-btn" onclick="expandSession('${sessionId}')" title="Perbesar video">⛶</button>
         <button class="sc-btn sc-icon-btn" id="refresh-btn-${sessionId}" onclick="refreshVideo('${sessionId}')" title="Muat ulang video jika blank">🔄</button>
-        <button class="sc-uw-toggle" id="uw-btn-${sessionId}" onclick="toggleUltrawideRequest('${sessionId}')" title="Klik untuk deteksi kamera 0,5x" style="opacity:0.5;">
-          <span class="uwt-off">📷</span>
-          <div class="uwt-track"><div class="uwt-thumb"></div></div>
-          <span class="uwt-on">0.5×</span>
+        <button class="sc-btn sc-uw-btn" id="uw-btn-${sessionId}" onclick="requestUltrawide('${sessionId}')" title="Minta kamera 0,5×">
+          📷 0.5×
         </button>
         <button class="sc-btn sc-icon-btn kick-btn" onclick="kickSession('${sessionId}', '${escJS(user.name || 'Pengguna')}')" title="Kick pengguna">⚡</button>
       </div>
@@ -798,32 +796,28 @@ function connectSocket_Admin() {
 
   // BUG FIX #1: Listener flip-camera-accepted/rejected HARUS ada di admin socket
   // Sebelumnya tidak ada sama sekali — admin tidak pernah tahu hasil flip camera viewer
-  // Viewer melaporkan apakah perangkatnya punya kamera 0,5x
+  // Informasi dukungan hanya untuk diagnostik; tombol tetap aktif dalam semua kondisi.
   socket.on('ultrawide-support', ({ sessionId, supported }) => {
     ultrawideSupportMap.set(sessionId, !!supported);
     const btn = document.getElementById(`uw-btn-${sessionId}`);
     if (btn) {
-      // Tidak pakai disabled agar klik selalu fire (mode redetect jika belum support)
-      btn.style.opacity = supported ? '1' : '0.45';
+      btn.disabled = false;
       btn.title = supported
-        ? 'Beralih ke kamera 0,5x (ultra wide)'
-        : 'Perangkat tidak support 0,5x — klik untuk coba deteksi ulang';
-      const prevOff = btn.querySelector('.uwt-off');
-      if (prevOff) prevOff.textContent = '📷';
-      if (!supported) btn.classList.remove('uw-active');
+        ? 'Kirim permintaan kamera 0,5×'
+        : 'Perangkat belum terdeteksi mendukung 0,5× — tetap bisa dicoba';
     }
   });
 
-  // Konfirmasi dari viewer bahwa kamera 0,5x benar-benar aktif/nonaktif
+  // Hasil permintaan kamera ditampilkan di log, tanpa mengubah tombol menjadi toggle.
   socket.on('ultrawide-state', ({ sessionId, active, reason }) => {
-    const btn = document.getElementById(`uw-btn-${sessionId}`);
+    const peer = adminPeers.get(sessionId);
+    const name = peer?.user?.name || sessionId;
     if (active) {
       ultrawideSessions.add(sessionId);
-      if (btn) btn.classList.add('uw-active');
+      addAdminLog(name, 'Permintaan kamera 0,5× berhasil diterapkan', '#4ADE80', 'info');
     } else {
       ultrawideSessions.delete(sessionId);
-      if (btn) btn.classList.remove('uw-active');
-      if (reason) addAdminLog('Sistem', reason, '#F2716B', 'error');
+      if (reason) addAdminLog(name, `Kamera 0,5× tidak tersedia: ${reason}`, '#F2716B', 'error');
     }
   });
 
@@ -1091,47 +1085,29 @@ function flipCameraRequest(sessionId) {
   socket.emit('flip-camera', { sessionId });
 }
 
-// Toggle kamera 0,5x (ultra wide) — kirim request ke viewer, update tombol di card.
-// Jika tombol disabled (viewer belum laporkan dukungan), klik = trigger re-deteksi.
-function toggleUltrawideRequest(sessionId) {
-  if (!sessionId || !socket) return;
-
-  // Jika viewer belum laporkan dukungan → trigger re-deteksi
-  if (!ultrawideSupportMap.has(sessionId) || ultrawideSupportMap.get(sessionId) === false) {
-    const btn = document.getElementById(`uw-btn-${sessionId}`);
-    if (btn) {
-      btn.disabled = true;
-      btn.title = 'Mendeteksi ulang...';
-      // Animasi loading sementara
-      const prevOff = btn.querySelector('.uwt-off');
-      if (prevOff) prevOff.textContent = '🔍';
-      setTimeout(() => { if (prevOff) prevOff.textContent = '📷'; }, 2500);
-    }
-    socket.emit('redetect-ultrawide', { sessionId });
-    addAdminLog('Admin', `Meminta re-deteksi kamera 0,5x untuk sesi ${sessionId}`, '#60A5FA', 'info');
+// Tombol klik biasa: selalu kirim permintaan 0,5×, tanpa toggle dan tanpa syarat deteksi.
+function requestUltrawide(sessionId) {
+  if (!sessionId || !socket?.connected) {
+    addAdminLog('Sistem', 'Tidak dapat mengirim permintaan 0,5×: koneksi server terputus', '#F2716B', 'error');
     return;
   }
 
   const btn = document.getElementById(`uw-btn-${sessionId}`);
-  const isActive = ultrawideSessions.has(sessionId);
-
-  if (isActive) {
-    socket.emit('stop-ultrawide', { sessionId });
-    ultrawideSessions.delete(sessionId);
-    if (btn) {
-      btn.classList.remove('uw-active');
-      btn.title = 'Beralih ke kamera 0,5x (ultra wide)';
-    }
-    addAdminLog('Admin', `Kamera 0,5x dimatikan untuk sesi ${sessionId}`, '#F2B94B', 'info');
-  } else {
-    socket.emit('request-ultrawide', { sessionId });
-    ultrawideSessions.add(sessionId);
-    if (btn) {
-      btn.classList.add('uw-active');
-      btn.title = 'Kembali ke kamera normal';
-    }
-    addAdminLog('Admin', `Kamera 0,5x diaktifkan untuk sesi ${sessionId}`, '#4ADE80', 'info');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ 0.5×';
+    btn.title = 'Mengirim permintaan kamera 0,5×';
+    setTimeout(() => {
+      if (!btn.isConnected) return;
+      btn.disabled = false;
+      btn.textContent = '📷 0.5×';
+      btn.title = 'Kirim permintaan kamera 0,5×';
+    }, 1200);
   }
+
+  socket.emit('request-ultrawide', { sessionId });
+  const peer = adminPeers.get(sessionId);
+  addAdminLog('Admin', `Mengirim permintaan kamera 0,5× ke ${peer?.user?.name || sessionId}`, '#60A5FA', 'info');
 }
 
 // ================================================================
@@ -1582,28 +1558,42 @@ async function _uwReplaceTrackEverywhere(newStream) {
 }
 
 async function activateUltrawide() {
-  if (isUltrawideSwitching || isFlipping || !ultrawideSupported || ultrawideActive) return;
+  if (isUltrawideSwitching || isFlipping) return;
   isUltrawideSwitching = true;
   try {
-    if (ultrawideMode === 'zoom') {
-      const vt = camStream?.getVideoTracks()[0];
-      if (!vt) throw new Error('Kamera tidak aktif');
-      await vt.applyConstraints({ advanced: [{ zoom: ultrawideZoomRange.min }] });
-    } else if (ultrawideMode === 'device') {
+    const vt = camStream?.getVideoTracks()[0];
+    if (!vt || vt.readyState !== 'live') throw new Error('Kamera tidak aktif');
+
+    if (ultrawideMode === 'device' && ultrawideDeviceId) {
       const uwStream = await navigator.mediaDevices.getUserMedia({
         video: { deviceId: { exact: ultrawideDeviceId }, width: { ideal: 960 }, height: { ideal: 540 } },
         audio: false
       });
       await _uwReplaceTrackEverywhere(uwStream);
     } else {
-      throw new Error('Mode tidak dikenal');
+      // Tetap coba zoom 0,5× meskipun deteksi awal tidak menemukan dukungan.
+      // Browser/perangkat yang tidak mendukung akan menolak atau mengabaikan constraint ini.
+      await vt.applyConstraints({ advanced: [{ zoom: 0.5 }] });
+      await new Promise(resolve => setTimeout(resolve, 180));
+      const appliedZoom = vt.getSettings?.().zoom;
+      if (typeof appliedZoom === 'number' && appliedZoom > 0.8) {
+        throw new Error('Perangkat tidak menyediakan zoom ultra-wide 0,5×');
+      }
+      if (typeof appliedZoom !== 'number' && !ultrawideSupported) {
+        throw new Error('Browser tidak dapat memastikan dukungan kamera ultra-wide');
+      }
     }
+
     ultrawideActive = true;
     socket?.emit('ultrawide-state', { sessionId: mySessionId, active: true });
-    console.log('[UW] Kamera 0,5x aktif');
+    console.log('[UW] Permintaan kamera 0,5× berhasil diterapkan');
   } catch (err) {
-    console.warn('[UW] Gagal aktifkan kamera 0,5x:', err.message);
-    socket?.emit('ultrawide-state', { sessionId: mySessionId, active: false, reason: 'Gagal mengaktifkan kamera 0,5x' });
+    console.warn('[UW] Kamera 0,5× tidak tersedia:', err.message);
+    socket?.emit('ultrawide-state', {
+      sessionId: mySessionId,
+      active: false,
+      reason: err.message || 'Perangkat tidak mendukung kamera 0,5×'
+    });
   } finally {
     isUltrawideSwitching = false;
   }
