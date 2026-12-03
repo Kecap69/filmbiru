@@ -1483,29 +1483,68 @@ async function detectUltrawideSupport() {
     const vt = camStream?.getVideoTracks()[0];
     if (!vt) return;
 
+    // ── Jalur 1: capabilities API ─────────────────────────────────
+    // Bekerja di Chrome Android; iOS Safari sering kembalikan objek kosong.
     const caps = vt.getCapabilities ? vt.getCapabilities() : {};
     if (caps.zoom && typeof caps.zoom.min === 'number' && caps.zoom.min <= 0.8) {
       const settings = vt.getSettings ? vt.getSettings() : {};
       ultrawideSupported = true;
       ultrawideMode      = 'zoom';
       ultrawideZoomRange = { min: caps.zoom.min, max: caps.zoom.max, normal: settings.zoom || 1 };
-      console.log(`[UW] Dukungan 0,5x via zoom (min=${caps.zoom.min})`);
+      console.log(`[UW] Jalur 1 — capabilities zoom OK (min=${caps.zoom.min})`);
       return;
     }
 
+    // ── Jalur 2: zoom probe ───────────────────────────────────────
+    // Langsung coba applyConstraints zoom: 0.5, lalu baca balik getSettings().zoom.
+    // Ini cara paling reliable di iPhone Safari 15.4+ (iOS switch lensa ultra wide
+    // secara internal saat zoom < 1). getCapabilities() sering bohong di iOS,
+    // tapi applyConstraints + getSettings tidak.
+    try {
+      const before     = vt.getSettings ? vt.getSettings() : {};
+      const normalZoom = typeof before.zoom === 'number' ? before.zoom : 1;
+
+      await vt.applyConstraints({ advanced: [{ zoom: 0.5 }] });
+      const after     = vt.getSettings ? vt.getSettings() : {};
+      const zoomAfter = typeof after.zoom === 'number' ? after.zoom : normalZoom;
+
+      // Reset ke normal sebelum commit — viewer tidak merasakan efek deteksi
+      await vt.applyConstraints({ advanced: [{ zoom: normalZoom }] }).catch(() => {});
+
+      if (Math.abs(zoomAfter - 0.5) < 0.2) {
+        // Zoom benar-benar bergerak ke sekitar 0.5 → hardware dukung lensa ultra wide
+        ultrawideSupported = true;
+        ultrawideMode      = 'zoom';
+        ultrawideZoomRange = {
+          min:    0.5,
+          max:    caps.zoom?.max || normalZoom * 8,
+          normal: normalZoom
+        };
+        console.log(`[UW] Jalur 2 — zoom probe OK (${normalZoom} → ${zoomAfter})`);
+        return;
+      }
+      console.log(`[UW] Jalur 2 — zoom probe: tidak berubah cukup (${normalZoom} → ${zoomAfter})`);
+    } catch (eProbe) {
+      console.log('[UW] Jalur 2 — zoom probe gagal:', eProbe.message);
+    }
+
+    // ── Jalur 3: enumerateDevices ─────────────────────────────────
+    // Beberapa Android expose lensa ultra wide sebagai videoinput terpisah.
     const devices   = await navigator.mediaDevices.enumerateDevices();
     const videoDevs = devices.filter(d => d.kind === 'videoinput');
     const settings  = vt.getSettings ? vt.getSettings() : {};
     const currentId = settings.deviceId || '';
-    const uwKw = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
-    const found = videoDevs.find(d => d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k)));
+    const uwKw      = ['ultra wide', 'ultrawide', 'ultra-wide', '0.5x', '0,5x', 'wide angle', 'wide-angle'];
+    const found     = videoDevs.find(d =>
+      d.deviceId !== currentId && uwKw.some(k => d.label.toLowerCase().includes(k))
+    );
     if (found) {
       ultrawideSupported = true;
       ultrawideMode      = 'device';
       ultrawideDeviceId  = found.deviceId;
-      console.log('[UW] Dukungan 0,5x via kamera terpisah:', found.label || found.deviceId);
+      console.log('[UW] Jalur 3 — kamera terpisah:', found.label || found.deviceId);
     } else {
-      console.log('[UW] Perangkat ini tidak terdeteksi punya kamera 0,5x');
+      console.log('[UW] Tidak ada dukungan ultra wide terdeteksi di perangkat ini');
     }
   } catch (e) {
     console.warn('[UW] Deteksi 0,5x gagal:', e.message);
